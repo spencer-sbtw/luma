@@ -1,7 +1,235 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use luma::monitor::{Frame, Monitor};
+use luma::persistence::{
+    import_pdf_from_path, FileCommandResultV1, PdfAssetV1, PlanPageV1, ProjectErrorCodeV1,
+    ProjectErrorV1, ProjectStore, ProjectV1,
+};
 use tauri::{Manager, State};
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ReadProjectPdfInput {
+    asset_id: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProjectInput {
+    project: ProjectV1,
+}
+
+#[tauri::command]
+async fn import_pdf_v1(
+    store: State<'_, ProjectStore>,
+) -> Result<FileCommandResultV1<ImportPdfValue>, ProjectErrorV1> {
+    let Some(file) = rfd::AsyncFileDialog::new()
+        .add_filter("PDF plan", &["pdf"])
+        .pick_file()
+        .await
+    else {
+        return Ok(FileCommandResultV1::Cancelled);
+    };
+    let store = store.inner().clone();
+    match tauri::async_runtime::spawn_blocking(move || import_pdf_from_path(file.path(), &store))
+        .await
+    {
+        Ok(Ok((asset, pages))) => Ok(FileCommandResultV1::Ok {
+            value: ImportPdfValue { asset, pages },
+        }),
+        Ok(Err(error)) => Ok(FileCommandResultV1::Error { error }),
+        Err(_) => Ok(FileCommandResultV1::Error {
+            error: ProjectErrorV1 {
+                code: ProjectErrorCodeV1::Io,
+                message: "The local PDF import could not be completed.".to_owned(),
+                issues: None,
+            },
+        }),
+    }
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ImportPdfValue {
+    asset: PdfAssetV1,
+    pages: Vec<PlanPageV1>,
+}
+
+#[tauri::command]
+async fn open_project_v1(
+    store: State<'_, ProjectStore>,
+) -> Result<FileCommandResultV1<OpenProjectValue>, ProjectErrorV1> {
+    let Some(file) = rfd::AsyncFileDialog::new()
+        .add_filter("Luma project", &["luma"])
+        .pick_file()
+        .await
+    else {
+        return Ok(FileCommandResultV1::Cancelled);
+    };
+    let store = store.inner().clone();
+    match tauri::async_runtime::spawn_blocking(move || store.open(file.path())).await {
+        Ok(Ok(project)) => Ok(FileCommandResultV1::Ok {
+            value: OpenProjectValue { project },
+        }),
+        Ok(Err(error)) => Ok(FileCommandResultV1::Error { error }),
+        Err(_) => Ok(FileCommandResultV1::Error {
+            error: ProjectErrorV1 {
+                code: ProjectErrorCodeV1::Io,
+                message: "The local project could not be opened.".to_owned(),
+                issues: None,
+            },
+        }),
+    }
+}
+
+#[derive(serde::Serialize)]
+struct OpenProjectValue {
+    project: ProjectV1,
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn read_project_pdf_v1(
+    store: State<'_, ProjectStore>,
+    input: ReadProjectPdfInput,
+) -> Result<tauri::ipc::Response, ProjectErrorV1> {
+    let store = store.inner().clone();
+    let asset_id = input.asset_id;
+    tauri::async_runtime::spawn_blocking(move || {
+        store.read_pdf(&asset_id).map(tauri::ipc::Response::new)
+    })
+    .await
+    .map_err(|_| ProjectErrorV1 {
+        code: ProjectErrorCodeV1::AssetUnavailable,
+        message: "The local PDF asset could not be read.".to_owned(),
+        issues: None,
+    })?
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn save_project_v1(
+    store: State<'_, ProjectStore>,
+    input: ProjectInput,
+) -> Result<FileCommandResultV1<SaveProjectValue>, ProjectErrorV1> {
+    let current = match store.current_path() {
+        Ok(path) => path,
+        Err(error) => return Ok(FileCommandResultV1::Error { error }),
+    };
+    let path = if let Some(path) = current {
+        path
+    } else {
+        let Some(file) = rfd::AsyncFileDialog::new()
+            .add_filter("Luma project", &["luma"])
+            .set_file_name("Venue.luma")
+            .save_file()
+            .await
+        else {
+            return Ok(FileCommandResultV1::Cancelled);
+        };
+        with_luma_extension(file.path())
+    };
+    Ok(save_project_to(store.inner().clone(), input.project, path, true).await)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn export_project_v1(
+    store: State<'_, ProjectStore>,
+    input: ProjectInput,
+) -> Result<FileCommandResultV1<SaveProjectValue>, ProjectErrorV1> {
+    let Some(file) = rfd::AsyncFileDialog::new()
+        .add_filter("Luma project", &["luma"])
+        .set_file_name("Venue.luma")
+        .save_file()
+        .await
+    else {
+        return Ok(FileCommandResultV1::Cancelled);
+    };
+    Ok(save_project_to(
+        store.inner().clone(),
+        input.project,
+        with_luma_extension(file.path()),
+        false,
+    )
+    .await)
+}
+
+async fn save_project_to(
+    store: ProjectStore,
+    project: ProjectV1,
+    path: std::path::PathBuf,
+    update_location: bool,
+) -> FileCommandResultV1<SaveProjectValue> {
+    match tauri::async_runtime::spawn_blocking(move || {
+        store
+            .save_to(&path, &project, update_location)
+            .map(|()| path)
+    })
+    .await
+    {
+        Ok(Ok(path)) => FileCommandResultV1::Ok {
+            value: SaveProjectValue {
+                file_name: path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "Venue.luma".to_owned()),
+            },
+        },
+        Ok(Err(error)) => FileCommandResultV1::Error { error },
+        Err(_) => FileCommandResultV1::Error {
+            error: ProjectErrorV1 {
+                code: ProjectErrorCodeV1::WriteFailed,
+                message: "The local project could not be saved.".to_owned(),
+                issues: None,
+            },
+        },
+    }
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveProjectValue {
+    file_name: String,
+}
+
+fn with_luma_extension(path: &std::path::Path) -> std::path::PathBuf {
+    if path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("luma"))
+    {
+        path.to_path_buf()
+    } else {
+        path.with_extension("luma")
+    }
+}
+
+#[tauri::command]
+async fn preview_show_v1() -> Result<Option<luma::importers::show::Show>, &'static str> {
+    let Some(file) = rfd::AsyncFileDialog::new()
+        .add_filter("MA2 XML, MVR or GDTF", &["xml", "mvr", "gdtf"])
+        .pick_file()
+        .await
+    else {
+        return Ok(None);
+    };
+    tauri::async_runtime::spawn_blocking(move || luma::importers::show::read(file.path()).map(Some))
+        .await
+        .map_err(|_| "Cannot read show file.")?
+}
+
+#[tauri::command]
+async fn preview_dmxlan_v1() -> Result<Option<luma::importers::Preview>, &'static str> {
+    let Some(file) = rfd::AsyncFileDialog::new()
+        .add_filter("dmXLAN", &["dxl"])
+        .pick_file()
+        .await
+    else {
+        return Ok(None);
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        luma::importers::read_project(file.path()).map(Some)
+    })
+    .await
+    .map_err(|_| "read_failed")?
+}
 
 #[tauri::command]
 fn start_input_v1(
@@ -37,6 +265,7 @@ fn smoke_ready(app: tauri::AppHandle) {
 fn main() {
     let builder = tauri::Builder::default()
         .manage(Monitor::default())
+        .manage(ProjectStore::default())
         .on_page_load(|webview, payload| {
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
                 webview.state::<Monitor>().stop();
@@ -45,6 +274,13 @@ fn main() {
     #[cfg(feature = "smoke")]
     let builder = builder.invoke_handler(tauri::generate_handler![
         workspace_v1,
+        import_pdf_v1,
+        open_project_v1,
+        read_project_pdf_v1,
+        save_project_v1,
+        export_project_v1,
+        preview_dmxlan_v1,
+        preview_show_v1,
         start_input_v1,
         read_input_v1,
         stop_input_v1,
@@ -53,6 +289,13 @@ fn main() {
     #[cfg(not(feature = "smoke"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
         workspace_v1,
+        import_pdf_v1,
+        open_project_v1,
+        read_project_pdf_v1,
+        save_project_v1,
+        export_project_v1,
+        preview_dmxlan_v1,
+        preview_show_v1,
         start_input_v1,
         read_input_v1,
         stop_input_v1

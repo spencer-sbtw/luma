@@ -1,0 +1,97 @@
+import { expect, it } from "vitest";
+import { newFixture, profiles } from "./fixtures";
+import { importShow, showSchema, type Show } from "./show";
+
+const gdtf: Show = {
+  profiles: [
+    { key: "Wash.gdtf", name: "Wash", mode: "Standard", footprint: 3, channels: { intensity: 1, red: 2 } },
+    { key: "Wash.gdtf", name: "Wash", mode: "Extended", footprint: 4, channels: { intensity: 1, blue: 3 } },
+  ],
+  fixtures: [
+    { key: "fixture-1", name: "Stage wash", profile: "Wash.gdtf", mode: "Standard", universe: 2, address: 1 },
+    { key: "fixture-2", name: "Unpatched", profile: "Wash.gdtf", mode: "Standard", universe: 0, address: 0 },
+  ],
+  warnings: [],
+};
+
+it("validates the bounded backend show-import response", () => {
+  expect(showSchema.parse(gdtf)).toEqual(gdtf);
+  expect(showSchema.parse({ ...gdtf, fixtures: [{ ...gdtf.fixtures[0], address: 513 }] }).fixtures[0]?.address).toBe(513);
+  expect(() => showSchema.parse({ ...gdtf, profiles: [{ ...gdtf.profiles[0], footprint: 513 }] })).toThrow();
+});
+
+it("imports GDTF modes and only patched fixtures without inventing addresses", () => {
+  const result = importShow(gdtf, []);
+  expect(result.profiles.find(profile => profile.source === "GDTF")).toMatchObject({
+    name: "Wash",
+    modes: [
+      { id: "Standard", footprint: 3 },
+      { id: "Extended", footprint: 4 },
+    ],
+  });
+  expect(result.fixtures).toHaveLength(1);
+  expect(result.fixtures[0]).toMatchObject({
+    name: "Stage wash",
+    profileId: "import:gdtf:Wash.gdtf",
+    modeId: "Standard",
+    universe: 2,
+    address: 1,
+  });
+  expect(result.warnings.join(" ")).toContain("Unpatched");
+});
+
+it("resolves MA2 mode aliases and preserves unresolved profiles for review", () => {
+  const result = importShow({
+    profiles: [{
+      key: "ma2:Lamp Main", name: "Lamp", mode: "Main", footprint: 2,
+      channels: { intensity: 1 },
+    }],
+    fixtures: [
+      { key: "ma2:fixture:22", name: "Lamp 22", profile: "ma2:Lamp Main", mode: "", universe: 1, address: 1 },
+      { key: "ma2:fixture:23", name: "Unknown", profile: "ma2:Missing", mode: "", universe: 1, address: 10 },
+    ],
+    warnings: [],
+  }, []);
+  expect(result.fixtures.map(fixture => fixture.profileId)).toEqual([
+    "import:ma2:Lamp",
+    "unresolved:ma2:Missing",
+  ]);
+  expect(result.fixtures[0]?.modeId).toBe("Main");
+  expect(result.warnings.join(" ")).toContain("unresolved fixture type or mode");
+});
+
+it("uses MVR profile keys and fixture modes to resolve multi-mode GDTF profiles", () => {
+  const result = importShow({
+    ...gdtf,
+    fixtures: [{
+      key: "mvr-fixture",
+      name: "Extended wash",
+      profile: "Wash.gdtf",
+      mode: "Extended",
+      universe: 3,
+      address: 10,
+    }],
+  }, []);
+  expect(result.fixtures[0]).toMatchObject({
+    profileId: "import:gdtf:Wash.gdtf",
+    modeId: "Extended",
+  });
+});
+
+it("retains existing fixtures and skips reimports and known overlaps", () => {
+  const existing = newFixture([]);
+  const source = {
+    profiles: [{ key: "Wash.gdtf", name: "Wash", mode: "Standard", footprint: 3, channels: { intensity: 1 } }],
+    fixtures: [
+      { key: "first", name: "Overlap", profile: "Wash.gdtf", mode: "Standard", universe: existing.universe, address: existing.address },
+    ],
+    warnings: [],
+  };
+  const result = importShow(source, [existing], profiles);
+  expect(result.fixtures).toEqual([existing]);
+  expect(result.warnings.join(" ")).toContain("overlap");
+  const imported = importShow(source, []);
+  const repeated = importShow(source, imported.fixtures, imported.profiles);
+  expect(repeated.fixtures).toEqual(imported.fixtures);
+  expect(repeated.warnings.join(" ")).toContain("already imported");
+});

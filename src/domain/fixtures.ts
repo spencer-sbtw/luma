@@ -7,8 +7,9 @@ export type Mode = {
   channels: Partial<Record<Attribute, number>>;
 };
 
-export type Profile = { id: string; name: string; modes: readonly Mode[] };
+export type Profile = { id: string; name: string; modes: readonly Mode[]; source?: string };
 export type Fixture = {
+  source?: string;
   id: string;
   name: string;
   profileId: string;
@@ -46,11 +47,11 @@ export const maxFixtures = 256;
 export const maxUniverse = 63999;
 const slots = 512;
 
-export function modeFor({ profileId, modeId }: Pick<Fixture, "profileId" | "modeId">) {
-  return profiles.find(p => p.id === profileId)?.modes.find(m => m.id === modeId);
+export function modeFor({ profileId, modeId }: Pick<Fixture, "profileId" | "modeId">, library = profiles) {
+  return library.find(p => p.id === profileId)?.modes.find(m => m.id === modeId);
 }
 
-export function validateFixture(fixture: Fixture, others: readonly Fixture[]): string[] {
+export function validateFixture(fixture: Fixture, others: readonly Fixture[], library = profiles): string[] {
   const errors: string[] = [];
   const { name, address, universe } = fixture;
   if (!name.trim() || Array.from(name).length > 64) errors.push("Enter a name of 1 to 64 characters.");
@@ -60,7 +61,7 @@ export function validateFixture(fixture: Fixture, others: readonly Fixture[]): s
   if (!Number.isInteger(universe) || universe < 1 || universe > maxUniverse) {
     errors.push("Choose an sACN universe from 1 to 63999.");
   }
-  const mode = modeFor(fixture);
+  const mode = modeFor(fixture, library);
   if (!mode) errors.push("Missing profile or mode. Choose a registered mode.");
   if (!Number.isInteger(address) || address < 1 || address > slots) {
     errors.push("Enter a DMX address from 1 to 512.");
@@ -69,7 +70,7 @@ export function validateFixture(fixture: Fixture, others: readonly Fixture[]): s
     if (end > slots) errors.push("The fixture footprint extends beyond address 512.");
     for (const other of others) {
       if (other.id === fixture.id || other.universe !== universe) continue;
-      const occupied = modeFor(other);
+      const occupied = modeFor(other, library);
       if (!occupied) errors.push(`Resolve the missing profile for ${other.name} first.`);
       else if (address <= other.address + occupied.footprint - 1 && end >= other.address) {
         errors.push(`Address range overlaps ${other.name} on universe ${universe}.`);
@@ -91,7 +92,7 @@ export function nextPosition(fixtures: readonly Fixture[]) {
   throw new Error("No free position");
 }
 
-function fixtureId() {
+export function entityId() {
   // Custom-scheme webviews may expose getRandomValues without randomUUID.
   if (crypto.randomUUID) return crypto.randomUUID();
   const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -102,17 +103,17 @@ function fixtureId() {
   ).join("");
 }
 
-export function newFixture(fixtures: readonly Fixture[]): Fixture {
+export function newFixture(fixtures: readonly Fixture[], library = profiles): Fixture {
   const index = fixtures.length;
   const last = fixtures.at(-1);
   let universe = last?.universe ?? 1;
-  let address = last ? last.address + (modeFor(last)?.footprint ?? 0) : 1;
+  let address = last ? last.address + (modeFor(last, library)?.footprint ?? 0) : 1;
   if (address > slots && universe < maxUniverse) {
     universe++;
     address = 1;
   }
   return {
-    id: fixtureId(), name: `Fixture ${index + 1}`,
+    id: entityId(), name: `Fixture ${index + 1}`,
     profileId: "dimmer", modeId: "single", universe, address,
     ...nextPosition(fixtures),
   };

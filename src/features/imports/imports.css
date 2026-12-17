@@ -1,0 +1,26 @@
+.node-import { margin-block: 1rem; overflow-wrap: anywhere; }
+.node-import h3 { margin: 1rem 0 0; }
+.node-import p { margin-bottom: .75rem; }
+.node-import .import-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; }
+.node-import button.secondary { background: #223446; color: var(--accent); }
+.node-import button:disabled { background: var(--line); color: var(--muted); cursor: default; }
+.node-import .node-list {
+  list-style: none;
+  margin: .75rem 0 0;
+  padding: 0;
+  max-height: 55vh;
+  overflow: auto;
+}
+.node-list li { border-top: 1px solid var(--line); padding: .9rem .25rem; }
+.node-list li:focus { outline: 2px solid var(--accent); outline-offset: -2px; background: #223446; }
+.node-list label { cursor: pointer; }
+.node-list p { margin: .25rem 0; font-size: .92rem; }
+.node-list input { accent-color: var(--accent); margin-right: .65rem; }
+.node-list summary { color: var(--accent); cursor: pointer; }
+.node-list summary:focus-visible { outline: 2px solid white; }
+.node-import .warning { color: #ffc493; }
+.node-import .conflict, .node-import [role=alert] { color: #ffc5ca; }
+.show-import { margin-block: 1rem; }
+.show-import h3, .show-import h4 { margin: 1rem 0 0.5rem; }
+.show-import label { display: flex; align-items: flex-start; gap: 0.6rem; }
+.show-import input[type=checkbox] { margin-top: 0.25rem; }

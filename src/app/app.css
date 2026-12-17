@@ -67,6 +67,7 @@ button:hover { background: white; }
 button:focus-visible { outline: 3px solid white; outline-offset: 4px; }
 
 .desk { max-width: 120rem; margin-block: 2rem; }
+.desk { width: min(96%, 160rem); margin-inline: auto; }
 .desk h1 { margin-bottom: 1rem; font-size: clamp(1.5rem, 3vw, 2.25rem); }
 .desk-grid {
   display: grid;
@@ -75,6 +76,48 @@ button:focus-visible { outline: 3px solid white; outline-offset: 4px; }
   gap: 1rem;
   margin-block: 1rem;
 }
+.desk-grid.plot-only { grid-template-columns: minmax(0, 1fr); }
+.central-plan { min-width: 0; }
+.central-plan .pdf-plan-plot { min-height: min(72vh, 52rem); }
+.side-editor { min-width: 0; }
+.plan-empty { min-height: 32rem; display: grid; align-content: center; justify-items: start; }
+.plan-empty h2 { margin-bottom: 0.5rem; }
+.plan-empty p { max-width: 34rem; }
+.secondary-workflows { display: grid; gap: 1rem; margin-top: 1rem; }
+.app-bar { height: 3.25rem; box-sizing: border-box; padding-inline: 1.25rem; }
+.application-menu { display: flex; align-self: stretch; margin-right: auto; margin-left: 1rem; }
+.menu-root { position: relative; display: flex; }
+.application-menu button,
+.application-menu a {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #f1f4fa;
+  padding: 0.75rem 0.9rem;
+  text-decoration: none;
+  font-size: 0.95rem;
+  white-space: nowrap;
+}
+.application-menu button:hover,
+.application-menu a:hover { background: #223446; }
+.application-menu button:focus-visible,
+.application-menu a:focus-visible { outline-offset: -3px; }
+.menu-popup {
+  position: absolute;
+  z-index: 30;
+  top: 100%;
+  left: 0;
+  min-width: 15rem;
+  padding: 0.35rem;
+  background: #191f29;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  box-shadow: 0 0.8rem 2rem #05070abb;
+}
+.menu-popup button,
+.menu-popup a { display: block; width: 100%; text-align: left; border-radius: 0.25rem; }
+.status-cluster { display: flex; gap: 0.5rem; }
+.status-cluster .unsaved { color: #ffd8a8; background: #4a3827; }
 .input-bar, .input-bar form {
   display: flex;
   flex-wrap: wrap;

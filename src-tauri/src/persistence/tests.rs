@@ -1,0 +1,225 @@
+use super::*;
+use std::{
+    collections::HashMap,
+    fs,
+    io::{Cursor, Write},
+    path::PathBuf,
+    time::{SystemTime, UNIX_EPOCH},
+};
+use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
+
+fn id(number: u32) -> String {
+    format!("00000000-0000-4000-8000-{number:012x}")
+}
+
+fn empty_project() -> ProjectV1 {
+    ProjectV1 {
+        schema_version: 1,
+        id: id(1),
+        name: "Venue".into(),
+        pdf_assets: vec![],
+        pages: vec![],
+        fixture_types: vec![],
+        fixtures: vec![],
+        devices: vec![],
+        placements: vec![],
+        associations: vec![],
+    }
+}
+
+#[test]
+fn shared_project_example_matches_the_native_contract() {
+    let example: ProjectManifestV1 =
+        serde_json::from_str(include_str!("../../../contracts/project-v1.example.json")).unwrap();
+    let mut expected = empty_project();
+    expected.name = "Offline venue".into();
+    assert_eq!(example.version, 1);
+    assert_eq!(example.project, expected);
+}
+
+fn one_page_pdf() -> Vec<u8> {
+    b"%PDF-1.7\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >> endobj\n%%EOF\n".to_vec()
+}
+
+fn temp_dir(label: &str) -> PathBuf {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!(
+        "luma-project-{label}-{}-{stamp}",
+        std::process::id()
+    ));
+    fs::create_dir_all(&path).unwrap();
+    path
+}
+
+fn bundle_bytes(manifest: &[u8], extra: Option<(&str, &[u8])>) -> Vec<u8> {
+    let cursor = Cursor::new(Vec::new());
+    let mut writer = ZipWriter::new(cursor);
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    writer.start_file("manifest.json", options).unwrap();
+    writer.write_all(manifest).unwrap();
+    if let Some((name, contents)) = extra {
+        writer.start_file(name, options).unwrap();
+        writer.write_all(contents).unwrap();
+    }
+    writer.finish().unwrap().into_inner()
+}
+
+fn manifest(project: &ProjectV1) -> Vec<u8> {
+    serde_json::to_vec(&ProjectManifestV1 {
+        version: 1,
+        project: project.clone(),
+    })
+    .unwrap()
+}
+
+#[test]
+fn pdf_asset_and_page_ids_round_trip_in_a_portable_bundle() {
+    let dir = temp_dir("roundtrip");
+    let path = dir.join("show.luma");
+    let bytes = one_page_pdf();
+    let source = ProjectStore::default();
+    let (asset, pages) = source
+        .import_pdf("floor plan.pdf".into(), bytes.clone())
+        .unwrap();
+    let mut project = empty_project();
+    project.pdf_assets.push(asset.clone());
+    project.pages = pages.clone();
+    source.save_to(&path, &project, true).unwrap();
+
+    let reopened = ProjectStore::default();
+    let loaded = reopened.open(&path).unwrap();
+    assert_eq!(loaded, project);
+    assert_eq!(reopened.read_pdf(&asset.id).unwrap(), bytes);
+    let archive_file = fs::File::open(&path).unwrap();
+    let mut archive = zip::ZipArchive::new(archive_file).unwrap();
+    let names: Vec<_> = (0..archive.len())
+        .map(|index| archive.by_index(index).unwrap().name().to_owned())
+        .collect();
+    assert!(names.contains(&"manifest.json".to_owned()));
+    assert!(names.contains(&format!("assets/{}.pdf", asset.id)));
+    assert!(!names
+        .iter()
+        .any(|name| name.contains(':') || name.starts_with('/') || name.starts_with("..")));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn failed_open_and_invalid_save_preserve_existing_state_and_file() {
+    let dir = temp_dir("failure");
+    let good = dir.join("good.luma");
+    let bad = dir.join("bad.luma");
+    let store = ProjectStore::default();
+    let (asset, pages) = store.import_pdf("plan.pdf".into(), one_page_pdf()).unwrap();
+    let mut project = empty_project();
+    project.pdf_assets.push(asset.clone());
+    project.pages = pages;
+    store.save_to(&good, &project, true).unwrap();
+    let known_good = fs::read(&good).unwrap();
+
+    let mut corrupt = known_good.clone();
+    let text_offset = corrupt
+        .windows(5)
+        .position(|part| part == b"Venue")
+        .unwrap();
+    corrupt[text_offset] ^= 0x01;
+    fs::write(&bad, corrupt).unwrap();
+    assert!(store.open(&bad).is_err());
+    assert_eq!(store.current_path().unwrap(), Some(good.clone()));
+    assert_eq!(store.read_pdf(&asset.id).unwrap(), one_page_pdf());
+
+    let mut invalid = project.clone();
+    invalid.id = asset.id.clone();
+    assert!(store.save_to(&good, &invalid, true).is_err());
+    assert_eq!(fs::read(&good).unwrap(), known_good);
+    assert_eq!(store.current_path().unwrap(), Some(good));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn rejects_unknown_versions_traversal_and_bad_crc_without_extracting() {
+    let dir = temp_dir("reject");
+    let unknown = dir.join("unknown.luma");
+    fs::write(
+        &unknown,
+        bundle_bytes(br#"{"version":2,"project":{}}"#, None),
+    )
+    .unwrap();
+    let error = ProjectStore::default().open(&unknown).unwrap_err();
+    assert!(matches!(error.code, ProjectErrorCodeV1::UnsupportedVersion));
+
+    let traversal = dir.join("traversal.luma");
+    let valid_manifest = manifest(&empty_project());
+    fs::write(
+        &traversal,
+        bundle_bytes(&valid_manifest, Some(("../escape", b"no"))),
+    )
+    .unwrap();
+    let error = ProjectStore::default().open(&traversal).unwrap_err();
+    assert!(matches!(error.code, ProjectErrorCodeV1::InvalidArchive));
+    assert!(!dir.parent().unwrap().join("escape").exists());
+
+    let bad_crc = dir.join("bad-crc.luma");
+    let mut corrupt = bundle_bytes(&valid_manifest, None);
+    let text_offset = corrupt
+        .windows(5)
+        .position(|part| part == b"Venue")
+        .unwrap();
+    corrupt[text_offset] ^= 1;
+    fs::write(&bad_crc, corrupt).unwrap();
+    assert!(ProjectStore::default().open(&bad_crc).is_err());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn rejects_null_optional_values_duplicate_ids_and_unsafe_pdf_names() {
+    let bad_optional: serde_json::Value = serde_json::from_slice(
+        br#"{"version":1,"project":{"schemaVersion":1,"id":"00000000-0000-4000-8000-000000000001","name":"Venue","pdfAssets":[],"pages":[],"fixtureTypes":[],"fixtures":[],"devices":[{"id":"00000000-0000-4000-8000-000000000002","name":"Node","vendor":null,"ports":[]}],"placements":[],"associations":[]}}"#,
+    )
+    .unwrap();
+    assert!(serde_json::from_value::<ProjectManifestV1>(bad_optional).is_err());
+
+    let store = ProjectStore::default();
+    assert!(store
+        .import_pdf("../floor.pdf".into(), one_page_pdf())
+        .is_err());
+    let mut project = empty_project();
+    project.pdf_assets.push(PdfAssetV1 {
+        id: id(1),
+        file_name: "plan.pdf".into(),
+        byte_length: one_page_pdf().len() as u64,
+    });
+    let issues =
+        validate_project(&project, &HashMap::from([(id(1), one_page_pdf())]), None).unwrap_err();
+    assert!(issues.iter().any(|issue| issue.code == "duplicate_id"));
+}
+
+#[test]
+fn refuses_to_replace_a_directory_and_keeps_its_contents() {
+    let dir = temp_dir("directory");
+    let destination = dir.join("project.luma");
+    fs::create_dir(&destination).unwrap();
+    let marker = destination.join("keep.txt");
+    fs::write(&marker, b"keep").unwrap();
+    let result = ProjectStore::default().save_to(&destination, &empty_project(), false);
+    assert!(result.is_err());
+    assert_eq!(fs::read(marker).unwrap(), b"keep");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn interrupted_replacement_restores_the_previous_project_file() {
+    let dir = temp_dir("interrupted");
+    let destination = dir.join("project.luma");
+    let missing_temp = dir.join("unfinished.tmp");
+    fs::write(&destination, b"known-good").unwrap();
+    let result = bundle::replace_temp_file(&missing_temp, &destination);
+    assert!(matches!(
+        result.unwrap_err().code,
+        ProjectErrorCodeV1::WriteFailed
+    ));
+    assert_eq!(fs::read(&destination).unwrap(), b"known-good");
+    fs::remove_dir_all(dir).unwrap();
+}

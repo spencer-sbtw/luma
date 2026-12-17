@@ -1,0 +1,220 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://luma.invalid/contracts/project-v1.schema.json",
+  "title": "Luma offline project bundle manifest v1",
+  "$ref": "#/$defs/manifest",
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "\\S"
+    },
+    "optionalText": {
+      "type": "string",
+      "maxLength": 1024
+    },
+    "protocolAddress": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": { "const": "sacn" },
+            "universe": { "type": "integer", "minimum": 1, "maximum": 63999 }
+          },
+          "required": ["kind", "universe"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": { "const": "artnet" },
+            "portAddress": { "type": "integer", "minimum": 0, "maximum": 32767 }
+          },
+          "required": ["kind", "portAddress"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "pdfAsset": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "pattern": "^[^/\\\\\\u0000-\\u001f\\u007f]+$"
+        },
+        "byteLength": { "type": "integer", "minimum": 1, "maximum": 268435456 }
+      },
+      "required": ["id", "fileName", "byteLength"],
+      "additionalProperties": false
+    },
+    "page": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "assetId": { "$ref": "#/$defs/id" },
+        "pageIndex": { "type": "integer", "minimum": 0, "maximum": 511 }
+      },
+      "required": ["id", "assetId", "pageIndex"],
+      "additionalProperties": false
+    },
+    "fixtureMode": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S" },
+        "name": { "$ref": "#/$defs/name" },
+        "footprint": { "type": "integer", "minimum": 1, "maximum": 512 },
+        "channels": {
+          "type": "object",
+          "properties": {
+            "intensity": { "type": "integer", "minimum": 1, "maximum": 512 },
+            "red": { "type": "integer", "minimum": 1, "maximum": 512 },
+            "green": { "type": "integer", "minimum": 1, "maximum": 512 },
+            "blue": { "type": "integer", "minimum": 1, "maximum": 512 },
+            "white": { "type": "integer", "minimum": 1, "maximum": 512 },
+            "amber": { "type": "integer", "minimum": 1, "maximum": 512 }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": ["id", "name", "footprint", "channels"],
+      "additionalProperties": false
+    },
+    "fixtureType": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S" },
+        "name": { "$ref": "#/$defs/name" },
+        "modes": { "type": "array", "items": { "$ref": "#/$defs/fixtureMode" }, "maxItems": 512 }
+      },
+      "required": ["id", "name", "modes"],
+      "additionalProperties": false
+    },
+    "patchBreak": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "breakNumber": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "address": { "type": "integer", "minimum": 1, "maximum": 512 },
+        "footprint": { "type": "integer", "minimum": 1, "maximum": 512 },
+        "protocolAddress": { "$ref": "#/$defs/protocolAddress" }
+      },
+      "required": ["id", "breakNumber", "address", "footprint", "protocolAddress"],
+      "additionalProperties": false
+    },
+    "fixture": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "$ref": "#/$defs/name" },
+        "typeId": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S" },
+        "modeId": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S" },
+        "patchBreaks": { "type": "array", "items": { "$ref": "#/$defs/patchBreak" }, "maxItems": 32 }
+      },
+      "required": ["id", "name", "typeId", "modeId", "patchBreaks"],
+      "additionalProperties": false
+    },
+    "devicePort": {
+      "type": "object",
+      "properties": {
+        "number": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "direction": { "enum": ["input", "output", "unknown"] },
+        "binding": { "$ref": "#/$defs/protocolAddress" }
+      },
+      "required": ["number", "direction"],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": { "properties": { "direction": { "enum": ["input", "unknown"] } } },
+          "then": { "not": { "required": ["binding"] } }
+        }
+      ]
+    },
+    "device": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "$ref": "#/$defs/name" },
+        "vendor": { "$ref": "#/$defs/optionalText" },
+        "model": { "$ref": "#/$defs/optionalText" },
+        "ports": { "type": "array", "items": { "$ref": "#/$defs/devicePort" }, "maxItems": 64 }
+      },
+      "required": ["id", "name", "ports"],
+      "additionalProperties": false
+    },
+    "placement": {
+      "type": "object",
+      "properties": {
+        "target": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": { "kind": { "const": "fixture" }, "id": { "$ref": "#/$defs/id" } },
+              "required": ["kind", "id"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": { "kind": { "const": "device" }, "id": { "$ref": "#/$defs/id" } },
+              "required": ["kind", "id"],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "pageId": { "$ref": "#/$defs/id" },
+        "x": { "type": "number", "minimum": 0, "maximum": 1 },
+        "y": { "type": "number", "minimum": 0, "maximum": 1 },
+        "rotationDeg": { "type": "number", "minimum": 0, "exclusiveMaximum": 360 }
+      },
+      "required": ["target", "pageId", "x", "y", "rotationDeg"],
+      "additionalProperties": false
+    },
+    "association": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "fixtureId": { "$ref": "#/$defs/id" },
+        "breakId": { "$ref": "#/$defs/id" },
+        "deviceId": { "$ref": "#/$defs/id" },
+        "portNumber": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "kind": { "const": "logical" },
+        "note": { "$ref": "#/$defs/optionalText" }
+      },
+      "required": ["id", "fixtureId", "breakId", "deviceId", "portNumber", "kind"],
+      "additionalProperties": false
+    },
+    "project": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": { "const": 1 },
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "$ref": "#/$defs/name" },
+        "pdfAssets": { "type": "array", "items": { "$ref": "#/$defs/pdfAsset" }, "maxItems": 32 },
+        "pages": { "type": "array", "items": { "$ref": "#/$defs/page" }, "maxItems": 512 },
+        "fixtureTypes": { "type": "array", "items": { "$ref": "#/$defs/fixtureType" }, "maxItems": 512 },
+        "fixtures": { "type": "array", "items": { "$ref": "#/$defs/fixture" }, "maxItems": 256 },
+        "devices": { "type": "array", "items": { "$ref": "#/$defs/device" }, "maxItems": 512 },
+        "placements": { "type": "array", "items": { "$ref": "#/$defs/placement" }, "maxItems": 768 },
+        "associations": { "type": "array", "items": { "$ref": "#/$defs/association" }, "maxItems": 8192 }
+      },
+      "required": ["schemaVersion", "id", "name", "pdfAssets", "pages", "fixtureTypes", "fixtures", "devices", "placements", "associations"],
+      "additionalProperties": false
+    },
+    "manifest": {
+      "type": "object",
+      "properties": {
+        "version": { "const": 1 },
+        "project": { "$ref": "#/$defs/project" }
+      },
+      "required": ["version", "project"],
+      "additionalProperties": false
+    }
+  }
+}

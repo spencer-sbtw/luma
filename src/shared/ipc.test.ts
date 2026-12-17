@@ -1,6 +1,10 @@
 import { expect, it, vi } from "vitest";
 import example from "../../contracts/workspace-v1.example.json";
-import { input, loadWorkspace } from "./ipc";
+import { chooseDmxlan, chooseShow, input, loadWorkspace } from "./ipc";
+import { z } from "zod";
+import { previewSchema } from "../domain/dmxlan";
+import { showSchema } from "../domain/show";
+import schema from "../../contracts/dmxlan-v1.schema.json";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -22,4 +26,31 @@ it("uses only versioned input commands and validates every sample", async () => 
     ["start_input_v1", { address: "192.0.2.1", universes: [1] }],
     ["read_input_v1"], ["stop_input_v1"],
   ]);
+});
+
+it("requests a native preview without a caller-supplied path or any write command", async () => {
+  expect(z.toJSONSchema(previewSchema)).toEqual(schema);
+  invoke.mockClear();
+  const empty = { nodes: [], warnings: ["Empty"] };
+  invoke.mockResolvedValueOnce(null).mockResolvedValueOnce(empty)
+    .mockResolvedValueOnce({ ...empty, nodes: [{}] });
+  await expect(chooseDmxlan()).resolves.toBeNull();
+  await expect(chooseDmxlan()).resolves.toEqual(empty);
+  await expect(chooseDmxlan()).rejects.toThrow();
+  expect(invoke.mock.calls).toEqual(Array(3).fill(["preview_dmxlan_v1"]));
+});
+
+it("requests and validates the versioned show importer response", async () => {
+  const show = {
+    profiles: [{ key: "Wash.gdtf", name: "Wash", mode: "Standard", footprint: 3, channels: { intensity: 1 } }],
+    fixtures: [{ key: "one", name: "Stage wash", profile: "Wash.gdtf", mode: "Standard", universe: 2, address: 1 }],
+    warnings: [],
+  };
+  expect(showSchema.parse(show)).toEqual(show);
+  invoke.mockClear();
+  invoke.mockResolvedValueOnce(null).mockResolvedValueOnce(show).mockResolvedValueOnce({ ...show, profiles: [{ ...show.profiles[0], footprint: 513 }] });
+  await expect(chooseShow()).resolves.toBeNull();
+  await expect(chooseShow()).resolves.toEqual(show);
+  await expect(chooseShow()).rejects.toThrow();
+  expect(invoke.mock.calls).toEqual(Array(3).fill(["preview_show_v1"]));
 });

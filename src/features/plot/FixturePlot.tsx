@@ -1,10 +1,13 @@
 import { useRef } from "react";
-import { modeFor, type Fixture } from "../../domain/fixtures";
+import { modeFor, type Fixture, type Profile } from "../../domain/fixtures";
+import type { OfflineNode } from "../../domain/offlineNodes";
 import type { Frame } from "../../domain/frames";
 import { projectLight } from "./light";
 import "./plot.css";
 
 type Props = {
+  library?: readonly Profile[];
+  nodes?: readonly OfflineNode[];
   fixtures: readonly Fixture[];
   frames: readonly Frame[];
   selectedId: string | null;
@@ -21,7 +24,7 @@ function constrain(percent: number) {
   return Math.max(5, Math.min(95, Math.round(percent)));
 }
 
-export function FixturePlot({ fixtures, frames, selectedId, onSelect, onChange }: Props) {
+export function FixturePlot({ fixtures, frames, selectedId, onSelect, onChange, library, nodes = [] }: Props) {
   const plane = useRef<HTMLDivElement>(null);
   const drag = useRef<{
     pointer: number;
@@ -39,7 +42,7 @@ export function FixturePlot({ fixtures, frames, selectedId, onSelect, onChange }
   }
 
   const markers = fixtures.map(fixture => {
-    const mode = modeFor(fixture);
+    const mode = modeFor(fixture, library);
     const light = projectLight(mode, fixture.address, byUniverse.get(fixture.universe));
     const level = light.state === "Current" ? `${light.percent}%` : light.state;
     const detail = light.state === "Current"
@@ -52,6 +55,7 @@ export function FixturePlot({ fixtures, frames, selectedId, onSelect, onChange }
   return (
     <section className="fixture-plot" aria-label="Fixture visualiser">
       <h2>Fixture view <span>{markers.length}</span></h2>
+      {nodes.length > 0 && <NodeSummary nodes={nodes} />}
       <p>{markers.length ? "Drag a marker or focus it and use the arrow keys to move it."
         : "Add a fixture in the patch editor to place it here."}</p>
       <div className="plot-field">
@@ -110,5 +114,15 @@ export function FixturePlot({ fixtures, frames, selectedId, onSelect, onChange }
         </p>
       )}
     </section>
+  );
+}
+
+function NodeSummary({ nodes }: { nodes: readonly OfflineNode[] }) {
+  return (
+    <p className="plot-node-summary" aria-label="Imported nodes">
+      {nodes.map(node => (
+        <span key={node.id}>{node.name} · {node.ports.length} ports</span>
+      ))}
+    </p>
   );
 }

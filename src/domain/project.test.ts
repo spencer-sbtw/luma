@@ -1,0 +1,74 @@
+import { describe, expect, it } from "vitest";
+import example from "../../contracts/project-v1.example.json";
+import { projectManifestV1Schema, projectV1Schema } from "./project";
+
+const id = (last: string) => `00000000-0000-4000-8000-0000000000${last}`;
+const emptyProject = {
+  schemaVersion: 1,
+  id: id("01"),
+  name: "Venue",
+  pdfAssets: [],
+  pages: [],
+  fixtureTypes: [],
+  fixtures: [],
+  devices: [],
+  placements: [],
+  associations: [],
+};
+
+describe("ProjectV1 contract", () => {
+  it("accepts the minimal valid offline project and strict manifest envelope", () => {
+    expect(projectManifestV1Schema.parse(example)).toEqual(example);
+    expect(projectManifestV1Schema.parse({ version: 1, project: emptyProject })).toEqual({
+      version: 1,
+      project: emptyProject,
+    });
+  });
+
+  it("rejects unknown fields and future versions without coercion", () => {
+    expect(projectV1Schema.safeParse({ ...emptyProject, runtimeObservations: [] }).success).toBe(false);
+    expect(projectManifestV1Schema.safeParse({ version: 2, project: emptyProject }).success).toBe(false);
+    expect(projectV1Schema.safeParse({ ...emptyProject, schemaVersion: 2 }).success).toBe(false);
+  });
+
+  it("rejects duplicate UUIDs and invalid references", () => {
+    const invalid = {
+      ...emptyProject,
+      pdfAssets: [{ id: id("02"), fileName: "plan.pdf", byteLength: 10 }],
+      pages: [{ id: id("02"), assetId: id("02"), pageIndex: 0 }],
+    };
+    expect(projectV1Schema.safeParse(invalid).success).toBe(false);
+  });
+
+  it("accepts normalized placements and distinguishes logical addresses", () => {
+    const project = {
+      ...emptyProject,
+      pdfAssets: [{ id: id("02"), fileName: "plan.pdf", byteLength: 10 }],
+      pages: [{ id: id("03"), assetId: id("02"), pageIndex: 0 }],
+      devices: [{
+        id: id("04"),
+        name: "Node",
+        ports: [{ number: 1, direction: "output", binding: { kind: "artnet", portAddress: 0 } }],
+      }],
+      placements: [{
+        target: { kind: "device", id: id("04") },
+        pageId: id("03"),
+        x: 0.5,
+        y: 1,
+        rotationDeg: 359.9,
+      }],
+    };
+    expect(projectV1Schema.safeParse(project).success).toBe(true);
+    expect(projectV1Schema.safeParse({
+      ...project,
+      placements: [{ ...project.placements[0], x: Number.NaN }],
+    }).success).toBe(false);
+  });
+
+  it("rejects a project record that tries to persist observed hardware fields", () => {
+    expect(projectV1Schema.safeParse({
+      ...emptyProject,
+      devices: [{ id: id("02"), name: "Node", ports: [], observedIp: "192.0.2.1" }],
+    }).success).toBe(false);
+  });
+});

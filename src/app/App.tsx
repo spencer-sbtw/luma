@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Workspace } from "../domain/workspace";
-import { input } from "../shared/ipc";
+import { chooseDmxlan, chooseShow, input } from "../shared/ipc";
+import { ImportPanel } from "../features/imports/ImportPanel";
 import { Desk } from "./Desk";
 import { Releases } from "../features/releases/Releases";
 import { version } from "../../package.json";
@@ -29,8 +30,9 @@ export function App({ load }: { load: Loader }) {
 
   if (state.status === "ready") {
     return (
-      <Desk input={input} title={state.workspace.project.name}>
+      <Desk input={input} title={state.workspace.project.name} chooseShow={chooseShow}>
         <Inventory nodes={state.workspace.nodes} />
+        <ImportPanel choose={chooseDmxlan} />
         <Releases version={version} />
       </Desk>
     );

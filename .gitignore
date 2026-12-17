@@ -6,3 +6,8 @@ src-tauri/gen/
 coverage/
 *.log
 .env*
+# Private dmXLAN venue projects and partial configurations
+*.[dD][xX][lL]
+*.[mM][vV][rR]
+*.[gG][dD][tT][fF]
+*.[xX][mM][lL]

@@ -69,3 +69,105 @@
 .plot-caption strong { color: var(--accent); }
 .plot-details { font-variant-numeric: tabular-nums; margin: 1rem 0 0; }
 .plot-details strong { color: #f1f4fa; }
+.plot-node-summary { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0 0 0.6rem; }
+.plot-node-summary span {
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: #c4cedc;
+  font-size: 0.8rem;
+}
+
+.pdf-plan-plot h2 { margin: 0; }
+.pdf-plan-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.pdf-plan-heading p,
+.pdf-place-controls span {
+  margin: 0.35rem 0 0;
+  color: #aeb8c7;
+  font-size: 0.875rem;
+}
+
+.pdf-plan-controls,
+.pdf-page-navigation,
+.pdf-place-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.pdf-plan-controls button,
+.pdf-place-controls button {
+  min-width: 2.25rem;
+  min-height: 2.25rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: #19212c;
+  color: #f1f4fa;
+  cursor: pointer;
+}
+
+.pdf-plan-controls button:disabled { opacity: 0.45; cursor: not-allowed; }
+.pdf-plan-controls > span { min-width: 3.2rem; text-align: center; font-variant-numeric: tabular-nums; }
+.pdf-page-navigation { padding-right: 0.4rem; border-right: 1px solid var(--line); }
+.pdf-page-navigation span { min-width: 5.2rem; text-align: center; font-size: 0.85rem; }
+.pdf-place-controls { min-height: 2.7rem; margin-bottom: 0.5rem; }
+.pdf-place-controls button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+
+.fixture-plot .pdf-plan-field {
+  isolation: isolate;
+  min-height: 24rem;
+  height: clamp(24rem, 58vh, 52rem);
+  touch-action: none;
+  cursor: grab;
+  background: radial-gradient(#35424e 1px, transparent 1px) 50% 50% / 1.25rem 1.25rem, #0c1118;
+}
+
+.pdf-plan-field:active { cursor: grabbing; }
+.pdf-plan-field.is-placing { cursor: crosshair; }
+.pdf-plan-surface {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: top left;
+  background: white;
+  box-shadow: 0 0.4rem 1.5rem #0009;
+  will-change: transform;
+}
+
+.pdf-plan-canvas { display: block; max-width: none; }
+.pdf-placement-layer { position: absolute; inset: 0; pointer-events: none; }
+.pdf-plan-plot .pdf-placement {
+  pointer-events: auto;
+  z-index: 1;
+  border-color: #e4e9f1;
+  background: #111a;
+}
+
+.pdf-plan-plot .pdf-placement.device { border-radius: 0.35rem; }
+.pdf-plan-plot .pdf-placement[aria-pressed="true"] { border-color: var(--accent); }
+.pdf-plan-state {
+  position: absolute;
+  z-index: 3;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  margin: 0;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: #111a;
+  color: #f1f4fa;
+}
+
+@media (max-width: 760px) {
+  .pdf-plan-heading { flex-direction: column; }
+  .pdf-plan-controls { width: 100%; }
+  .fixture-plot .pdf-plan-field { height: min(58vh, 36rem); min-height: 20rem; }
+}

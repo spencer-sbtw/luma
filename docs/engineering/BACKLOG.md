@@ -18,11 +18,19 @@ Project data and plot editor should move the in-memory patch into a versioned pr
 
 ### M3 · grandMA2 patch import and reconciliation
 
+The current session-only preview supports bounded grandMA2 XML, MVR 1.5/1.6 and GDTF 1.1/1.2 files. Operators explicitly map source universes to sACN before adding patched fixtures. It does not persist imports, infer stage coordinates, or resolve ambiguous profile/mode references automatically.
+
 MA2 import needs sanitised XML export examples with known expected results. Keep console universes explicitly mapped to sACN. Preview overlaps, missing profiles, unknown footprints, ambiguous identities, unpatched fixtures and multiple breaks before applying changes.
 
 **Acceptance** — A unique, verified profile and mode match can be suggested automatically. Require review for ambiguous matches. Reimport by stable source identity preserves internal IDs and manual positions across renames and address changes. Test cancellation, undo, malformed XML, external entity rejection and resource limits.
 
 ## Deferred pending evidence or design
+
+### dmXLAN exchange beyond the XML 4.0 node subset
+
+Show File Import (current agent ID `ma2-import`), Project Data and Lighting Protocols should collect sanitised examples with known producer builds and expected values. Compare paired full and partial files, CSV summary and softpatch exports. Verify subnet masks, Art-Net encoding and sentinel values, multi-route ports, RDM flags, populated fixture patches, groups and coordinate transforms before expanding [the compatibility matrix](adr/0004-dmxlan-import.md).
+
+**Acceptance** — Version-specific fixtures cover every supported mapping and reject ambiguous values. Preserve unresolved data in preview. M2 storage must keep local UUIDs and manual placements. Require stable source evidence and explicit review before updating any existing record. Never start monitoring or write hardware on import.
 
 ### Extended sACN reception
 

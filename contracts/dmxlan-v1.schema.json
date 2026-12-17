@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "nodes": {
+      "maxItems": 512,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "ip": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "planColor": {
+            "type": "string"
+          },
+          "lock": {
+            "type": "string"
+          },
+          "nodeGeneration": {
+            "type": "string"
+          },
+          "backlight": {
+            "type": "string"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "number"
+                  },
+                  "y": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "x",
+                  "y"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ports": {
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "number": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 65535
+                },
+                "direction": {
+                  "type": "string"
+                },
+                "mode": {
+                  "type": "string"
+                },
+                "rdm": {
+                  "type": "string"
+                },
+                "protocol": {
+                  "type": "string"
+                },
+                "universe": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "number",
+                "direction",
+                "mode",
+                "rdm",
+                "protocol",
+                "universe"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "ip",
+          "model",
+          "label",
+          "position",
+          "ports",
+          "issues"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "nodes",
+    "warnings"
+  ],
+  "additionalProperties": false
+}

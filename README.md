@@ -12,6 +12,12 @@ The first active source per universe supplies the display. There is no priority 
 
 **Compare versions offline** accepts a pasted notice such as `{"version":"0.1.0","notes":"Example only"}`. It compares stable version numbers locally and displays plain text. Treat results as unverified. There is no remote feed, installer or LAN web server. See the [backlog](docs/engineering/BACKLOG.md).
 
+## Import dmXLAN nodes
+
+Under **Offline nodes**, choose **Choose dmXLAN file** and select a UTF-8 XML `.dxl` project with file version 4.0 (up to 2 MiB). Review the name, address, model, label, source coordinates and primary port bindings. Expand each node to see raw values and unsupported details. Select eligible entries, then **Add selected**. **Undo last import** restores the previous inventory.
+
+Imports last for this session only. They never send settings to equipment or change the fixture patch. Duplicate names or addresses block additions. Check renamed or readdressed devices manually. See [format support and limitations](docs/engineering/adr/0004-dmxlan-import.md).
+
 ## Local development
 
 Use Node 22.22 or later in the 22 series, npm, stable Rust with clippy and rustfmt, and Tauri 2 platform prerequisites. Windows needs MSVC C++ Build Tools, a Windows SDK and WebView2. macOS needs Xcode command line tools. On Ubuntu 24.04 use the WebKitGTK 4.1 development packages listed in [.github/workflows/quality.yml](.github/workflows/quality.yml).
@@ -58,7 +64,7 @@ Agent format references:
 | lighting-protocols | Art-Net, sACN monitoring, socket abstraction and discovery |
 | lsc-node | LSC model/firmware-specific adapter |
 | netron-node | Obsidian NETRON model/firmware-specific adapter |
-| ma2-import | grandMA2 XML fixtures, patch normalization and merge preview |
+| ma2-import | Show File Import role for grandMA2 exports, dmXLAN XML and reviewed import previews |
 | plot-editor | PDF plans, interactive 2D equipment placement, logical routes |
 | desktop-ux | Desktop shell and capability-aware workflows |
 | project-data | Local portable projects, IDs, migrations and reliable save/open |

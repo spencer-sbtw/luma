@@ -1,29 +1,30 @@
 import { useId, useRef, useState } from "react";
 import {
-  maxUniverse, modeFor, newFixture, nextPosition, profiles, validateFixture, type Fixture,
+  maxUniverse, modeFor, newFixture, nextPosition, profiles as defaults, validateFixture, type Fixture,
 } from "../../domain/fixtures";
 import "./patch.css";
 
 type Props = {
+  library?: typeof defaults;
   fixtures: readonly Fixture[];
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   onChange: (fixtures: Fixture[]) => void;
 };
 
-export function PatchEditor({ fixtures, selectedId, onSelect, onChange }: Props) {
+export function PatchEditor({ fixtures, selectedId, onSelect, onChange, library: profiles = defaults }: Props) {
   const title = useId();
   const selector = useRef<HTMLSelectElement>(null);
-  const [next, setNext] = useState(() => newFixture(fixtures));
+  const [next, setNext] = useState(() => newFixture(fixtures, profiles));
   const [drafts, setDrafts] = useState(new Map<string, Fixture>());
   const selected = fixtures.find(item => item.id === selectedId);
   const base = selected ?? next;
   const draft = drafts.get(base.id) ?? base;
   const profile = profiles.find(item => item.id === draft.profileId);
-  const mode = modeFor(draft);
+  const mode = modeFor(draft, profiles);
   // The plot may move a fixture while its patch is being edited.
   const candidate = { ...draft, name: draft.name.trim(), x: base.x, y: base.y };
-  const issues = validateFixture(candidate, fixtures);
+  const issues = validateFixture(candidate, fixtures, profiles);
 
   function update(changes: Partial<Fixture>) {
     setDrafts(new Map(drafts).set(base.id, { ...draft, ...changes }));
@@ -42,7 +43,7 @@ export function PatchEditor({ fixtures, selectedId, onSelect, onChange }: Props)
       : [...fixtures, { ...candidate, ...nextPosition(fixtures) }];
     onChange(edited);
     reset();
-    if (!selected || !drafts.has(next.id)) setNext(newFixture(edited));
+    if (!selected || !drafts.has(next.id)) setNext(newFixture(edited, profiles));
     onSelect(candidate.id);
     selector.current?.focus();
   }
@@ -51,7 +52,7 @@ export function PatchEditor({ fixtures, selectedId, onSelect, onChange }: Props)
     const remaining = fixtures.filter(item => item.id !== selected?.id);
     onChange(remaining);
     reset();
-    if (!drafts.has(next.id)) setNext(newFixture(remaining));
+    if (!drafts.has(next.id)) setNext(newFixture(remaining, profiles));
     onSelect(null);
     selector.current?.focus();
   }

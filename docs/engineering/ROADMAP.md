@@ -8,7 +8,8 @@
 | Fixture view | Responsive desktop layout, generic profile library, manual patch validation, movable 2D markers, opt-in unicast input and level projection | Lab verification and cross-platform layout checks |
 | M1 inventory | A bounded sACN input for patched fixtures is available for reuse | NIC picker, diagnostics, Art-Net and wider monitoring |
 | M2 offline project | Relative positions survive manual patch edits within a session | Project storage, migration, calibrated plans and undo |
-| M3 import | Manual modes provide explicit channel mappings | grandMA2 XML evidence, matching, reimport and placement reconciliation |
+| dmXLAN exchange | [XML 4.0 node preview](adr/0004-dmxlan-import.md), reviewed session additions, primary sACN bindings and batch undo | More format evidence, stable identity and saved inventory |
+| M3 import | Bounded grandMA2 XML, MVR 1.5/1.6 and GDTF 1.1/1.2 previews; explicit source-universe mapping and reviewable fixture modes and patches | Sanitised real exports, richer profile matching, reimport reconciliation and placement persistence |
 | M4 configuration | No device writes enabled | Evidence and reviewed configuration workflows |
 | M5 release | Offline version comparison and plain-text release notices | Signed feed, notification service, verified install and recovery |
 

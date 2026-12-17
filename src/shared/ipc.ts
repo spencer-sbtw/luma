@@ -1,6 +1,104 @@
 import { invoke } from "@tauri-apps/api/core";
+import { z } from "zod";
+import { previewSchema } from "../domain/dmxlan";
 import { framesSchema, type Input } from "../domain/frames";
 import { parseWorkspace, type Workspace } from "../domain/workspace";
+import { showSchema } from "../domain/show";
+import {
+  pdfAssetV1Schema,
+  planPageV1Schema,
+  projectErrorV1Schema,
+  projectV1Schema,
+  type FileCommandResultV1,
+  type Id,
+  type PdfAssetV1,
+  type PlanPageV1,
+  type ProjectV1,
+  type PlotAssetSourceV1,
+} from "../domain/project";
+
+const commandEnvelopeSchema = z.discriminatedUnion("status", [
+  z.strictObject({ status: z.literal("ok"), value: z.unknown() }),
+  z.strictObject({ status: z.literal("cancelled") }),
+  z.strictObject({ status: z.literal("error"), error: projectErrorV1Schema }),
+]);
+
+function parseCommandResult<T>(input: unknown, parseValue: (value: unknown) => T): FileCommandResultV1<T> {
+  const envelope = commandEnvelopeSchema.parse(input);
+  if (envelope.status !== "ok") return envelope;
+  return { status: "ok", value: parseValue(envelope.value) };
+}
+
+const importPdfValueSchema = z.strictObject({
+  asset: pdfAssetV1Schema,
+  pages: z.array(planPageV1Schema).max(512),
+});
+const openedProjectValueSchema = z.strictObject({ project: projectV1Schema });
+const savedProjectValueSchema = z.strictObject({ fileName: z.string().min(1) });
+
+export interface ProjectCommandsV1 {
+  import_pdf_v1(): Promise<FileCommandResultV1<{ asset: PdfAssetV1; pages: PlanPageV1[] }>>;
+  open_project_v1(): Promise<FileCommandResultV1<{ project: ProjectV1 }>>;
+  read_project_pdf_v1(input: { assetId: Id }): Promise<Uint8Array>;
+  save_project_v1(input: { project: ProjectV1 }): Promise<FileCommandResultV1<{ fileName: string }>>;
+  export_project_v1(input: { project: ProjectV1 }): Promise<FileCommandResultV1<{ fileName: string }>>;
+}
+
+export async function import_pdf_v1(): Promise<FileCommandResultV1<{ asset: PdfAssetV1; pages: PlanPageV1[] }>> {
+  return parseCommandResult(await invoke<unknown>("import_pdf_v1"), value => importPdfValueSchema.parse(value));
+}
+
+export async function open_project_v1(): Promise<FileCommandResultV1<{ project: ProjectV1 }>> {
+  return parseCommandResult(await invoke<unknown>("open_project_v1"), value => openedProjectValueSchema.parse(value));
+}
+
+export async function read_project_pdf_v1(input: { assetId: Id }): Promise<Uint8Array> {
+  try {
+    const bytes = await invoke<Uint8Array>("read_project_pdf_v1", { input });
+    if (!(bytes instanceof Uint8Array)) throw new TypeError("PDF asset response was not binary data");
+    return bytes;
+  } catch (error) {
+    const parsed = projectErrorV1Schema.safeParse(error);
+    if (parsed.success) throw parsed.data;
+    throw error;
+  }
+}
+
+export async function save_project_v1(input: { project: ProjectV1 }): Promise<FileCommandResultV1<{ fileName: string }>> {
+  const project = projectV1Schema.parse(input.project);
+  return parseCommandResult(
+    await invoke<unknown>("save_project_v1", { input: { project } }),
+    value => savedProjectValueSchema.parse(value),
+  );
+}
+
+export async function export_project_v1(input: { project: ProjectV1 }): Promise<FileCommandResultV1<{ fileName: string }>> {
+  const project = projectV1Schema.parse(input.project);
+  return parseCommandResult(
+    await invoke<unknown>("export_project_v1", { input: { project } }),
+    value => savedProjectValueSchema.parse(value),
+  );
+}
+
+export const projectCommandsV1: ProjectCommandsV1 = {
+  import_pdf_v1,
+  open_project_v1,
+  read_project_pdf_v1,
+  save_project_v1,
+  export_project_v1,
+};
+
+export const projectAssetSourceV1: PlotAssetSourceV1 = {
+  readPdf: assetId => read_project_pdf_v1({ assetId }),
+};
+
+export async function chooseDmxlan() {
+  return previewSchema.nullable().parse(await invoke<unknown>("preview_dmxlan_v1"));
+}
+
+export async function chooseShow() {
+  return showSchema.nullable().parse(await invoke<unknown>("preview_show_v1"));
+}
 
 // Only enabled in the CI webview build paired with the Rust smoke feature.
 if (import.meta.env.VITE_SMOKE === "1") {
