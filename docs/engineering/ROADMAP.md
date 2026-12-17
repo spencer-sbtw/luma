@@ -1,5 +1,19 @@
 # MVP build sequence
 
+## Delivery status
+
+| Area | Completed locally | Outstanding |
+|---|---|---|
+| M0 foundation | Desktop host, typed IPC, simulator, shared schemas and automated gates | Independent Linux and macOS startup results |
+| Fixture view | Responsive desktop layout, generic profile library, manual patch validation, movable 2D markers, opt-in unicast input and level projection | Lab verification and cross-platform layout checks |
+| M1 inventory | A bounded sACN input for patched fixtures is available for reuse | NIC picker, diagnostics, Art-Net and wider monitoring |
+| M2 offline project | Relative positions survive manual patch edits within a session | Project storage, migration, calibrated plans and undo |
+| M3 import | Manual modes provide explicit channel mappings | grandMA2 XML evidence, matching, reimport and placement reconciliation |
+| M4 configuration | No device writes enabled | Evidence and reviewed configuration workflows |
+| M5 release | Offline version comparison and plain-text release notices | Signed feed, notification service, verified install and recovery |
+
+The [engineering backlog](BACKLOG.md) tracks deferred authenticated LAN hosting, extended sACN reception, profile import and signed updates. The milestones below describe the full intended scope. The fixture view does not complete the inventory, project or import milestones.
+
 ## 0 — Foundation
 Lead + architecture: adopt stack, bootstrap cross-platform app, folder layout, typed IPC, CI and simulator, project schema v1, test commands and initial ADRs. Exit: app opens offline on target platforms (where runners available), deterministic tests, no live network writes. Platform gaps reported explicitly.
 

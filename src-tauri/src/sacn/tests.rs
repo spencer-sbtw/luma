@@ -1,0 +1,150 @@
+use super::*;
+use std::time::Duration;
+
+#[test]
+fn suspension_discards_bounded_backlog_before_resuming() {
+    let now = Instant::now();
+    let mut sampler = Sampler::new(&[1], now);
+    let packet = fixture(1, &[64]);
+    let mut queued = 130;
+    let mut read = |buf: &mut [u8]| {
+        if queued == 0 {
+            return Err(ErrorKind::WouldBlock.into());
+        }
+        queued -= 1;
+        buf[..packet.len()].copy_from_slice(&packet);
+        Ok(packet.len())
+    };
+    assert!(sampler.poll(now + LOSS, &mut read).unwrap().is_empty());
+    assert_eq!(queued, 2);
+    let continuous = |buf: &mut [u8]| {
+        buf[..packet.len()].copy_from_slice(&packet);
+        Ok(packet.len())
+    };
+    assert!(sampler.poll(now + LOSS, continuous).unwrap().is_empty());
+    sampler
+        .poll(now + LOSS, |_| Err(ErrorKind::WouldBlock.into()))
+        .unwrap();
+    let fresh = sampler.poll(now + LOSS, continuous).unwrap();
+    assert_eq!(fresh[0].slots, [64]);
+    let stale = sampler
+        .poll(now + LOSS * 2, |_| Err(ErrorKind::WouldBlock.into()))
+        .unwrap();
+    assert_eq!(stale[0].age_ms, 2500);
+    assert!(sampler
+        .poll(now + LOSS * 2, |_| Err(ErrorKind::ConnectionReset.into()))
+        .is_err());
+}
+
+// Synthetic E1.31 data packet with a non-network test source.
+fn fixture(universe: u16, slots: &[u8]) -> Vec<u8> {
+    let mut bytes = vec![0; 126];
+    bytes.extend_from_slice(slots);
+    bytes[..16].copy_from_slice(b"\0\x10\0\0ASC-E1.17\0\0\0");
+    bytes[21] = 4;
+    bytes[22] = 1;
+    bytes[43] = 2;
+    bytes[44..48].copy_from_slice(b"Test");
+    bytes[108] = 100;
+    bytes[113..115].copy_from_slice(&universe.to_be_bytes());
+    bytes[117..123].copy_from_slice(&[2, 0xa1, 0, 0, 0, 1]);
+    bytes[123..125].copy_from_slice(&(1 + slots.len() as u16).to_be_bytes());
+    for (start, fixed) in [(16, 110), (38, 88), (115, 11)] {
+        let len = 0x7000 + fixed + slots.len() as u16;
+        bytes[start..start + 2].copy_from_slice(&len.to_be_bytes());
+    }
+    bytes
+}
+
+#[test]
+fn rejects_unsafe_bind_parameters_before_io() {
+    for ip in [
+        "",
+        "host",
+        "0.0.0.0",
+        "::1",
+        "239.255.0.1",
+        "255.255.255.255",
+    ] {
+        assert!(validate(ip, &[1]).is_err());
+    }
+    for universes in [
+        &[][..],
+        &[0],
+        &[64000],
+        &[1, 1],
+        &(1..=17).collect::<Vec<_>>(),
+    ] {
+        assert!(validate("192.0.2.1", universes).is_err());
+    }
+    assert!(validate("192.0.2.1", &[1, 63999]).is_ok());
+}
+
+#[test]
+fn checks_every_pdu_and_returns_only_dmx_slots() {
+    let mut bytes = fixture(63999, &[51; 512]);
+    bytes[637] = 200;
+    let data = packet::parse(&bytes).unwrap();
+    assert_eq!(data.universe, 63999);
+    assert_eq!(data.slots.len(), 512);
+    assert_eq!(data.slots[0], 51);
+    assert_eq!(data.slots[511], 200);
+    for n in 0..638 {
+        assert!(packet::parse(&bytes[..n]).is_none());
+    }
+    for i in [
+        0, 2, 4, 16, 17, 21, 38, 39, 43, 110, 115, 116, 117, 118, 119, 122, 124, 125,
+    ] {
+        bytes[i] ^= 1;
+        assert!(packet::parse(&bytes).is_none(), "offset {i}");
+        bytes[i] ^= 1;
+    }
+    bytes[112] = 0x80;
+    assert!(packet::parse(&bytes).is_none());
+    assert!(packet::parse(&fixture(1, &[0; 513])).is_none());
+    assert!(packet::parse(&fixture(0, &[1])).is_none());
+    assert!(packet::parse(&fixture(64000, &[1])).is_none());
+}
+
+#[test]
+fn per_universe_source_lock_expires_and_termination_clears() {
+    let mut streams = Streams::new(&[1, 2]);
+    let now = Instant::now();
+    streams.receive(&fixture(3, &[1]), now);
+    assert!(streams.samples(now).is_empty());
+    streams.receive(&fixture(1, &[12, 34]), now);
+    streams.receive(&fixture(2, &[11]), now);
+    let mut other = fixture(1, &[0]);
+    other[22] = 2;
+    other[111] = 1;
+    streams.receive(&other, now + Duration::from_millis(2499));
+    let stale = streams.samples(now + LOSS);
+    assert_eq!(stale[0].slots, [12, 34]);
+    assert_eq!(stale[0].age_ms, 2500);
+    streams.receive(&other, now + LOSS);
+    assert_eq!(streams.samples(now + LOSS)[0].slots, [0]);
+    other[111] = 2;
+    other[112] = 0x40;
+    streams.receive(&other, now + LOSS);
+    let remaining = streams.samples(now + LOSS);
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].universe, 2);
+}
+
+#[test]
+fn sequence_wrap_duplicates_late_packets_and_reset() {
+    let now = Instant::now();
+    let mut streams = Streams::new(&[1]);
+    for (sequence, value, expected) in [
+        (255, 5, 5),
+        (0, 7, 7),
+        (0, 9, 7),
+        (237, 11, 7),
+        (236, 12, 12),
+    ] {
+        let mut data = fixture(1, &[value]);
+        data[111] = sequence;
+        streams.receive(&data, now);
+        assert_eq!(streams.samples(now)[0].slots, [expected]);
+    }
+}

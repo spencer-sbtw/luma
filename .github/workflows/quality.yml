@@ -1,0 +1,42 @@
+name: Desktop quality
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Linux webview dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb xauth
+      - run: rustup default stable
+      - run: rustup component add clippy rustfmt
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+      - run: cargo fmt --check
+        working-directory: src-tauri
+      - run: cargo clippy --locked --all-targets -- -D warnings
+        working-directory: src-tauri
+      - run: cargo test --locked
+        working-directory: src-tauri
+      - run: npm run tauri -- build --debug --no-bundle --features smoke -- --locked
+        env:
+          VITE_SMOKE: "1"
+      - run: node tests/startup.mjs
+        if: runner.os != 'Linux'
+      - run: xvfb-run -a node tests/startup.mjs
+        if: runner.os == 'Linux'

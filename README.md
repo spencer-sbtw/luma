@@ -1,9 +1,43 @@
-# Lighting application — coding agent starter pack
+# Luma
 
-This pack configures coding agents for an original desktop DMX network manager and 2D lighting plot editor. It contains instructions, architecture and an initial roadmap, not application source or working hardware integrations.
+Luma is a desktop lighting network and plot editor in development. It starts offline with an empty fixture patch and one simulated four-port node. No listener starts automatically. Fixture edits and positions last only until you close or reload the window.
 
-## Install
-Extract the contents of this folder (including hidden folders) into the root of a new or existing Git repository. Do not overwrite existing AGENTS.md, .github/copilot-instructions.md, agent or engineering files in an existing repository without reviewing/merging them. Commit reviewed configuration with the project. No special model setting, credentials or agent concurrency limits are hardcoded.
+## Try the fixture view
+
+1. Enter a name, choose a generic profile and mode, and compare the displayed channel order with the fixture manual. Enter the sACN universe (1–63999) and first DMX slot (1–512). Use **Add fixture**. The editor checks for overlapping footprints and invalid addresses. Use **+ New** for the next fixture.
+2. Drag a marker or focus it and use the arrow keys. Select the fixture to edit its patch without changing its position. The surface is a relative layout with up to 256 fixtures. It has no physical scale or cable information.
+3. For live monitoring, enter the IPv4 address of this computer's receiving interface and choose **Start listening**. The source must already send unicast sACN to that address on UDP 5568. Luma listens for up to 16 patched universes. Changing the universe set stops reception. Use **Stop** to close the socket.
+
+The first active source per universe supplies the display. There is no priority merging, multicast, preview or synchronised playback. A marker reads **Missing** before data or after termination, **Partial** for short frames and **Stale** after 2.5 seconds. The percentage shows master intensity or peak RGB when a mode lacks a master. White and amber are approximated on screen. Luma sends no DMX.
+
+**Compare versions offline** accepts a pasted notice such as `{"version":"0.1.0","notes":"Example only"}`. It compares stable version numbers locally and displays plain text. Treat results as unverified. There is no remote feed, installer or LAN web server. See the [backlog](docs/engineering/BACKLOG.md).
+
+## Local development
+
+Use Node 22.22 or later in the 22 series, npm, stable Rust with clippy and rustfmt, and Tauri 2 platform prerequisites. Windows needs MSVC C++ Build Tools, a Windows SDK and WebView2. macOS needs Xcode command line tools. On Ubuntu 24.04 use the WebKitGTK 4.1 development packages listed in [.github/workflows/quality.yml](.github/workflows/quality.yml).
+
+```sh
+npm ci --ignore-scripts
+npm run tauri -- dev
+```
+
+The first build needs access to package registries. Development uses loopback port 1420. The desktop host supplies the project through IPC. A standalone browser running Vite will show the retry screen. For a local executable with embedded assets, run `npm run tauri -- build --no-bundle -- --locked`. Disconnect networking and launch `src-tauri/target/release/luma` (Windows adds `.exe`). Expect **Untitled project**, **Offline**, and **Stage left** with four ports.
+
+## Verification
+
+```sh
+npm run check
+cd src-tauri
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+```
+
+The frontend gate runs lint, strict type checking, Vitest and a production build. The Rust core can also be tested without desktop dependencies using `cargo test --locked --no-default-features` from `src-tauri`. CI builds a separate debug executable with the smoke feature and VITE_SMOKE=1. The startup test waits up to 45 seconds for the embedded UI to display the simulated row, add an offline fixture and report success through IPC. Normal builds omit that command.
+
+See the [stack decision](docs/engineering/adr/0001-desktop-stack.md), [workspace contract](docs/engineering/adr/0002-workspace-v1.md), [fixture view decision](docs/engineering/adr/0003-fixture-view.md) and [roadmap](docs/engineering/ROADMAP.md).
+
+## Agent configuration
 
 - Codex: reads AGENTS.md; project-scoped custom agents are in .codex/agents/*.toml. Start a new coding session from the repository.
 - GitHub Copilot: repository-wide guidance is .github/copilot-instructions.md and profiles are .github/agents/*.agent.md. Select the lead-integrator custom agent in a client that supports custom agents. Refresh/reopen the workspace if profiles do not appear.

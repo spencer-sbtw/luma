@@ -1,0 +1,13 @@
+.releases { padding-block: 1rem; }
+.releases summary { cursor: pointer; color: var(--accent); }
+.releases textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 48rem;
+  padding: .75rem;
+  margin: .5rem 0 1rem;
+  resize: vertical;
+  font: inherit;
+}
+.release-notes { white-space: pre-wrap; overflow-wrap: anywhere; }

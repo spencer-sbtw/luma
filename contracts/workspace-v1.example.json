@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "project": {
+    "schemaVersion": 1,
+    "id": "9f86437f-722c-4674-a9cc-98018f7ed446",
+    "name": "Untitled project"
+  },
+  "nodes": [
+    {
+      "id": "4bd07959-522f-4843-a29b-aa8262fc5e44",
+      "name": "Stage left",
+      "ports": 4
+    }
+  ]
+}

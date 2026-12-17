@@ -1,0 +1,45 @@
+//! Passive subset of ANSI E1.31-2018, Table 4-1 and sections 5–7.
+//! https://tsp.esta.org/tsp/documents/docs/ANSI_E1-31-2018.pdf
+
+pub(super) struct Data<'a> {
+    pub universe: u16,
+    pub cid: [u8; 16],
+    pub sequence: u8,
+    pub terminated: bool,
+    pub slots: &'a [u8],
+}
+
+pub(super) fn parse(bytes: &[u8]) -> Option<Data<'_>> {
+    if !(126..=638).contains(&bytes.len()) {
+        return None;
+    }
+    let word = |i: usize| u16::from_be_bytes([bytes[i], bytes[i + 1]]);
+    // All three PDUs run to the end of this single data packet.
+    for i in [16, 38, 115] {
+        if word(i) != 0x7000 | (bytes.len() - i) as u16 {
+            return None;
+        }
+    }
+    let universe = word(113);
+    if &bytes[..16] != b"\x00\x10\x00\x00ASC-E1.17\x00\x00\x00"
+        || bytes[18..22] != 4u32.to_be_bytes()
+        || bytes[40..44] != 2u32.to_be_bytes()
+        || bytes[108] > 200
+        || word(109) != 0 // no synchronization support
+        || bytes[112] & 0x80 != 0 // no preview streams
+        || !(1..=63999).contains(&universe)
+        || bytes[117..123] != [2, 0xa1, 0, 0, 0, 1]
+        || usize::from(word(123)) != bytes.len() - 125
+        || bytes[125] != 0
+    // only null START Code
+    {
+        return None;
+    }
+    Some(Data {
+        universe,
+        cid: bytes[22..38].try_into().ok()?,
+        sequence: bytes[111],
+        terminated: bytes[112] & 0x40 != 0,
+        slots: &bytes[126..],
+    })
+}

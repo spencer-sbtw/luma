@@ -9,7 +9,7 @@ This is a planning matrix, not an assertion of shipped functionality. No live ha
 | LSC other models (e.g. user-supplied models) | Determine per model | Determine per model; no inherited claims | Unknown |
 | Obsidian NETRON EP2/EN4/EP4/EN12 and other models | Art-Net where supported | Documented Art-Net subset; integrated web interface may be available; open in browser when direct API not verified | Research/simulation |
 | ONYX console | Not a node adapter | Not an initial console control target | Out of scope |
-| sACN sources | Passive E1.31 stream monitoring or documented discovery | sACN transport alone is not a universal node configuration interface | Research/simulation |
+| sACN sources | Opt-in IPv4 unicast data for patched fixtures, first active source per universe | No transmit or configuration support | Synthetic packet tests only |
 
 ## Evidence links
 - Art-Net official specification: https://art-net.org.uk/art-net-specification/
@@ -19,7 +19,8 @@ This is a planning matrix, not an assertion of shipped functionality. No live ha
 - Obsidian EP2 installation guide: https://obsidiancontrol.com/pub/media//catalog/product/related_resources/12729/netron-ep2-installation-guide.pdf — describes browser configuration, not a public API.
 - grandMA2 official export/import: https://help.malighting.com/grandMA2/en/help/key_export_and_import.html
 - grandMA2 patch export notes: https://help2.malighting.com/grandMA2/en/help/release_notes/key_rn_v2_9.html — export variations; ask for actual XML samples rather than assume a schema.
-- Obtain authoritative E1.31 and E1.20 specifications before implementing those wire formats.
+- [ESTA ANSI E1.31-2018](https://tsp.esta.org/tsp/documents/docs/ANSI_E1-31-2018.pdf), Table 4-1 and sections 5–7. Synthetic data and malformed packet fixtures are in `src-tauri/src/sacn/tests.rs`. This receiver supports a subset only. Multicast, priority merging, preview and synchronisation remain outside the tested scope.
+- Obtain authoritative E1.20 documentation before implementing that wire format.
 
 ## Verification rules
 Record model + firmware, interface, feature/field, evidence link/version, observed test result, date and simulator fixture. Mark each field unknown/read-only/supported-simulated/supported-hardware-verified/unsupported. An advertised capability is not a successful interoperability test. Do not label a vendor supported just because it replies to ArtPoll.

@@ -1,0 +1,119 @@
+export type Attribute = "intensity" | "red" | "green" | "blue" | "white" | "amber";
+
+export type Mode = {
+  id: string;
+  name: string;
+  footprint: number;
+  channels: Partial<Record<Attribute, number>>;
+};
+
+export type Profile = { id: string; name: string; modes: readonly Mode[] };
+export type Fixture = {
+  id: string;
+  name: string;
+  profileId: string;
+  modeId: string;
+  universe: number;
+  address: number;
+  x: number;
+  y: number;
+};
+
+// These generic personalities describe exact, one-based 8-bit channel orders.
+// Profile and mode IDs are stable keys, independent of display names.
+function mode(id: string, name: string, ...order: Attribute[]): Mode {
+  const channels: Mode["channels"] = {};
+  order.forEach((attribute, index) => { channels[attribute] = index + 1; });
+  return { id, name, footprint: order.length, channels };
+}
+
+const rgb = ["red", "green", "blue"] as const;
+export const profiles: readonly Profile[] = [
+  { id: "dimmer", name: "Generic dimmer", modes: [mode("single", "Dimmer", "intensity")] },
+  { id: "rgb", name: "Generic RGB", modes: [
+    mode("rgb", "RGB", ...rgb),
+    mode("irgb", "Dimmer + RGB", "intensity", ...rgb),
+    mode("rgbi", "RGB + dimmer", ...rgb, "intensity"),
+  ] },
+  { id: "rgbw", name: "Generic RGBW", modes: [
+    mode("rgbw", "RGBW", ...rgb, "white"),
+    mode("irgbw", "Dimmer + RGBW", "intensity", ...rgb, "white"),
+    mode("rgbwa", "RGBW + amber", ...rgb, "white", "amber"),
+  ] },
+];
+
+export const maxFixtures = 256;
+export const maxUniverse = 63999;
+const slots = 512;
+
+export function modeFor({ profileId, modeId }: Pick<Fixture, "profileId" | "modeId">) {
+  return profiles.find(p => p.id === profileId)?.modes.find(m => m.id === modeId);
+}
+
+export function validateFixture(fixture: Fixture, others: readonly Fixture[]): string[] {
+  const errors: string[] = [];
+  const { name, address, universe } = fixture;
+  if (!name.trim() || Array.from(name).length > 64) errors.push("Enter a name of 1 to 64 characters.");
+  if (others.length >= maxFixtures && !others.some(f => f.id === fixture.id)) {
+    errors.push(`This session supports up to ${maxFixtures} fixtures.`);
+  }
+  if (!Number.isInteger(universe) || universe < 1 || universe > maxUniverse) {
+    errors.push("Choose an sACN universe from 1 to 63999.");
+  }
+  const mode = modeFor(fixture);
+  if (!mode) errors.push("Missing profile or mode. Choose a registered mode.");
+  if (!Number.isInteger(address) || address < 1 || address > slots) {
+    errors.push("Enter a DMX address from 1 to 512.");
+  } else if (mode) {
+    const end = address + mode.footprint - 1;
+    if (end > slots) errors.push("The fixture footprint extends beyond address 512.");
+    for (const other of others) {
+      if (other.id === fixture.id || other.universe !== universe) continue;
+      const occupied = modeFor(other);
+      if (!occupied) errors.push(`Resolve the missing profile for ${other.name} first.`);
+      else if (address <= other.address + occupied.footprint - 1 && end >= other.address) {
+        errors.push(`Address range overlaps ${other.name} on universe ${universe}.`);
+      }
+    }
+  }
+  return errors;
+}
+
+export function nextPosition(fixtures: readonly Fixture[]) {
+  // Fill empty spaces first, then offset each successive layer.
+  const occupied = new Set(fixtures.map(f => [f.x, f.y].join(",")));
+  for (let i = 0; i <= fixtures.length; i++) {
+    const layer = Math.floor(i / 30);
+    const x = 9 + (i % 6) * 15 + (layer % 3) * 4;
+    const y = 8 + (Math.floor(i / 6) % 5) * 19 + Math.floor(layer / 3) * 5;
+    if (!occupied.has([x, y].join(","))) return { x, y };
+  }
+  throw new Error("No free position");
+}
+
+function fixtureId() {
+  // Custom-scheme webviews may expose getRandomValues without randomUUID.
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6]! & 15) | 64;
+  bytes[8] = (bytes[8]! & 63) | 128;
+  return Array.from(bytes, (byte, i) =>
+    ([4, 6, 8, 10].includes(i) ? "-" : "") + byte.toString(16).padStart(2, "0")
+  ).join("");
+}
+
+export function newFixture(fixtures: readonly Fixture[]): Fixture {
+  const index = fixtures.length;
+  const last = fixtures.at(-1);
+  let universe = last?.universe ?? 1;
+  let address = last ? last.address + (modeFor(last)?.footprint ?? 0) : 1;
+  if (address > slots && universe < maxUniverse) {
+    universe++;
+    address = 1;
+  }
+  return {
+    id: fixtureId(), name: `Fixture ${index + 1}`,
+    profileId: "dimmer", modeId: "single", universe, address,
+    ...nextPosition(fixtures),
+  };
+}
