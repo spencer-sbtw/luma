@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Project saves now omit unused built-in fixture profiles while retaining imported and previously saved profiles.
+
 - Added a reviewed, session-only show import for grandMA2 XML patches, MVR 1.5/1.6 files and GDTF 1.1/1.2 fixture types. Importers require explicit source-universe-to-sACN mapping; unpatched, ambiguous or unsupported records remain unresolved with warnings.
 - Added offline import of dmXLAN 4.0 XML node records with a review step, primary sACN bindings, conflict blocking and one-step undo. Unsupported Art-Net IDs remain unresolved. No hardware settings are applied.
 

@@ -64,7 +64,12 @@ export function Desk({ input, title, children, chooseShow, projectCommands = pro
 
   function syncSessionPatch(nextFixtures: Fixture[], nextLibrary = library) {
     setProject(current => {
-      const fixtureTypes: FixtureTypeV1[] = nextLibrary.map(profile => ({
+      const retainedIds = new Set(current.fixtureTypes.map(type => type.id));
+      for (const fixture of nextFixtures) retainedIds.add(fixture.profileId);
+      const projectProfiles = nextLibrary.filter(profile =>
+        retainedIds.has(profile.id) || !defaultProfiles.some(builtin => builtin.id === profile.id),
+      );
+      const fixtureTypes: FixtureTypeV1[] = projectProfiles.map(profile => ({
         id: profile.id,
         name: Array.from(profile.name).slice(0, 64).join("") || "Fixture type",
         modes: profile.modes.map(mode => ({
