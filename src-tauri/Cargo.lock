@@ -1604,12 +1604,14 @@ name = "luma"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "getrandom 0.3.4",
  "quick-xml",
  "rfd",
  "roxmltree",
  "schemars 1.2.3",
  "serde",
  "serde_json",
+ "socket2",
  "tauri",
  "tauri-build",
  "zip",

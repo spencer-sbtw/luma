@@ -1,14 +1,18 @@
 # Luma
 
-Luma is a desktop lighting network and plot editor in development. It starts offline with an empty fixture patch and one simulated four-port node. No listener starts automatically. Fixture edits and positions last only until you close or reload the window.
+Luma is a desktop lighting network and plot editor in development. It opens on a venue plan with an empty patch. Use **File → Import → PDF plan** to put a PDF behind the fixtures. **File → Import** also opens MA2 XML, MVR, GDTF and dmXLAN review. **Edit** creates fixtures or focuses the patch. **View** toggles the patch and opens node lists and release notes. Save the project to retain PDF pages and their placements. Positions on the blank grid are session-only until a PDF is added.
+
+## Scene recorder and browser
+
+Open **Scenes → Browser access** to find the local URL and token. The [scene and API guide](docs/SCENES.md) covers recording, output priority, pause, looping, authorization and limitations. The browser shares the desktop scene engine and a read-only fixture plot. Recordings last until desktop exit.
 
 ## Try the fixture view
 
 1. Enter a name, choose a generic profile and mode, and compare the displayed channel order with the fixture manual. Enter the sACN universe (1–63999) and first DMX slot (1–512). Use **Add fixture**. The editor checks for overlapping footprints and invalid addresses. Use **+ New** for the next fixture.
 2. Drag a marker or focus it and use the arrow keys. Select the fixture to edit its patch without changing its position. The surface is a relative layout with up to 256 fixtures. It has no physical scale or cable information.
-3. For live monitoring, enter the IPv4 address of this computer's receiving interface and choose **Start listening**. The source must already send unicast sACN to that address on UDP 5568. Luma listens for up to 16 patched universes. Changing the universe set stops reception. Use **Stop** to close the socket.
+3. Luma automatically listens for unicast sACN on all local IPv4 interfaces (`0.0.0.0:5568`), including with an empty patch. Send to the computer’s receiving IPv4 address. The lowest 16 distinct patched universes update automatically. Bind and read failures retry every two seconds. Close Luma to stop reception.
 
-The first active source per universe supplies the display. There is no priority merging, multicast, preview or synchronised playback. A marker reads **Missing** before data or after termination, **Partial** for short frames and **Stale** after 2.5 seconds. The percentage shows master intensity or peak RGB when a mode lacks a master. White and amber are approximated on screen. Luma sends no DMX.
+The first active source per universe supplies the display. There is no priority merging, multicast, preview or synchronised playback. A marker reads **Missing** before data or after termination, **Partial** for short frames and **Stale** after 2.5 seconds. The percentage shows master intensity or peak RGB when a mode lacks a master. White and amber are approximated on screen. The monitor never sends DMX. Scene playback requires explicit output arming and a separate play request.
 
 **Compare versions offline** accepts a pasted notice such as `{"version":"0.1.0","notes":"Example only"}`. It compares stable version numbers locally and displays plain text. Treat results as unverified. There is no remote feed, installer or LAN web server. See the [backlog](docs/engineering/BACKLOG.md).
 
@@ -27,7 +31,7 @@ npm ci --ignore-scripts
 npm run tauri -- dev
 ```
 
-The first build needs access to package registries. Development uses loopback port 1420. The desktop host supplies the project through IPC. A standalone browser running Vite will show the retry screen. For a local executable with embedded assets, run `npm run tauri -- build --no-bundle -- --locked`. Disconnect networking and launch `src-tauri/target/release/luma` (Windows adds `.exe`). Expect **Untitled project**, **Offline**, and **Stage left** with four ports.
+The first build needs access to package registries. Development uses loopback port 1420. The desktop host supplies the project through IPC. The built-in browser console uses the desktop's HTTP server. Vite alone has no scene API. For a local executable with embedded assets, run `npm run tauri -- build --no-bundle -- --locked`. Disconnect networking and launch `src-tauri/target/release/luma` (Windows adds `.exe`). Expect **Untitled project**, **sACN Listening** when UDP 5568 is available, and **Stage left** with four ports under **View → Simulated nodes**.
 
 ## Verification
 

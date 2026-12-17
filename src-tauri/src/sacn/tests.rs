@@ -2,6 +2,21 @@ use super::*;
 use std::time::Duration;
 
 #[test]
+fn patch_updates_keep_only_subscribed_sources() {
+    let now = Instant::now();
+    let mut streams = Streams::new(&[]);
+    streams.receive(&fixture(1, &[1]), now);
+    assert!(streams.samples(now).is_empty());
+    streams.subscribe(&[1, 2]);
+    streams.receive(&fixture(1, &[10]), now);
+    streams.receive(&fixture(2, &[20]), now);
+    streams.subscribe(&[2, 3]);
+    let samples = streams.samples(now);
+    assert_eq!(samples.len(), 1);
+    assert_eq!(samples[0].slots, vec![20]);
+}
+
+#[test]
 fn suspension_discards_bounded_backlog_before_resuming() {
     let now = Instant::now();
     let mut sampler = Sampler::new(&[1], now);
@@ -58,23 +73,19 @@ fn fixture(universe: u16, slots: &[u8]) -> Vec<u8> {
 
 #[test]
 fn rejects_unsafe_bind_parameters_before_io() {
+    assert!(validate("0.0.0.0", &[]).is_ok());
+    assert!(validate("0.0.0.0", &[1, 63999]).is_ok());
     for ip in [
         "",
         "host",
-        "0.0.0.0",
+        "0.1.2.3",
         "::1",
         "239.255.0.1",
         "255.255.255.255",
     ] {
         assert!(validate(ip, &[1]).is_err());
     }
-    for universes in [
-        &[][..],
-        &[0],
-        &[64000],
-        &[1, 1],
-        &(1..=17).collect::<Vec<_>>(),
-    ] {
+    for universes in [&[0][..], &[64000], &[1, 1], &(1..=17).collect::<Vec<_>>()] {
         assert!(validate("192.0.2.1", universes).is_err());
     }
     assert!(validate("192.0.2.1", &[1, 63999]).is_ok());
@@ -147,4 +158,27 @@ fn sequence_wrap_duplicates_late_packets_and_reset() {
         streams.receive(&data, now);
         assert_eq!(streams.samples(now)[0].slots, [expected]);
     }
+}
+
+#[test]
+fn records_three_hundred_universes_across_bounded_batches() {
+    let now = Instant::now();
+    let universes: Vec<_> = (1001..1301).collect();
+    let mut sampler = Sampler::new(&universes, now);
+    let mut packets = universes.iter().map(|&u| fixture(u, &[u as u8; 512]));
+    while sampler
+        .drain(now, |buf| {
+            let packet = packets.next().ok_or(ErrorKind::WouldBlock)?;
+            buf[..packet.len()].copy_from_slice(&packet);
+            Ok(packet.len())
+        })
+        .unwrap()
+    {}
+    let frames = sampler.streams.snapshot(1001..1301, now);
+    assert_eq!(frames.len(), 300);
+    assert_eq!(sampler.streams.filtered(now, |u| u == 1200).len(), 1);
+    for (u, slots) in frames {
+        assert_eq!(slots, [u as u8; 512]);
+    }
+    assert!(sampler.streams.snapshot(1001..1301, now + LOSS).is_empty());
 }

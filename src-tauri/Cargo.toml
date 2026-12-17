@@ -18,6 +18,8 @@ custom-protocol = ["desktop", "tauri/custom-protocol"]
 tauri-build = { version = "2", optional = true , features = [] }
 
 [dependencies]
+getrandom = "0.3"
+socket2 = "0.6"
 tauri = { version = "2", optional = true , features = [] }
 serde = { version = "1", features = ["derive"] }
 schemars = "1"

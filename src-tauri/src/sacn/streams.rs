@@ -14,6 +14,13 @@ struct Frame {
 pub(super) struct Streams(BTreeMap<u16, Option<Frame>>);
 
 impl Streams {
+    pub(super) fn subscribe(&mut self, universes: &[u16]) {
+        self.0.retain(|u, _| universes.contains(u));
+        for &u in universes {
+            self.0.entry(u).or_default();
+        }
+    }
+
     pub fn new(universes: &[u16]) -> Self {
         Self(universes.iter().map(|u| (*u, None)).collect())
     }
@@ -45,10 +52,28 @@ impl Streams {
         });
     }
 
+    pub fn snapshot(&self, range: std::ops::Range<u16>, now: Instant) -> Vec<(u16, Vec<u8>)> {
+        self.0
+            .range(range)
+            .filter_map(|(&u, frame)| {
+                let frame = frame.as_ref()?;
+                (now.duration_since(frame.seen) < LOSS).then(|| (u, frame.slots.clone()))
+            })
+            .collect()
+    }
+
+    #[cfg(test)]
     pub fn samples(&self, now: Instant) -> Vec<Sample> {
+        self.filtered(now, |_| true)
+    }
+
+    pub fn filtered(&self, now: Instant, include: impl Fn(u16) -> bool) -> Vec<Sample> {
         self.0
             .iter()
             .filter_map(|(&universe, current)| {
+                if !include(universe) {
+                    return None;
+                }
                 let frame = current.as_ref()?;
                 Some(Sample {
                     universe,

@@ -34,13 +34,15 @@ Show File Import (current agent ID `ma2-import`), Project Data and Lighting Prot
 
 ### Extended sACN reception
 
-Lighting protocols should extend M1 after verifying multicast interface behaviour and defining source selection, priority, merge and synchronisation rules against the applicable standard. Test bounded subscriptions, source loss and failover, delayed frames and leaving groups on stop across all three platforms. Keep DMX transmission outside this work.
+Lighting protocols should extend M1 after verifying multicast interface behaviour and defining source selection, priority, merge and synchronisation rules against the applicable standard. Test bounded subscriptions, source loss and failover, delayed frames and leaving groups on stop across all three platforms. The [scene engine](adr/0007-scenes-web.md) now supports explicit playback and optional multicast capture. Wider discovery and source merging remain deferred.
 
 ### grandMA2 profile library import
 
 MA2 import and architecture need documented profile exports and representative modes before extending the generic 8-bit library. Define versioned profile identity and mappings for coarse/fine channels, ranges and unsupported attributes. Test exact mode and footprint matches, conflicting revisions and similar names. Retain unresolved records without guessing channel order or replacing existing profiles.
 
 ### Authenticated LAN interface
+
+The [local browser console](../SCENES.md) serves loopback only. LAN access remains deferred.
 
 Architecture and desktop UX need a host design because patch state currently lives in the desktop view and privileged commands use local IPC. Define a shared session owner, a versioned browser API and a bounded live stream. Reuse the React plot and frame validation. Keep hosting off by default and let the operator choose the interface.
 

@@ -13,6 +13,7 @@ import type { PdfPlanPlotProps, PlacementV1 } from "./pdfPlanTypes";
 import { pageRaster } from "./pdfRaster";
 import { clampZoom, screenToPlan } from "./planCoordinates";
 import "./plot.css";
+import { fixtureMarkers, FixtureLight, FixtureDetails } from "./FixtureLight";
 
 const maximumPdfBytes = 256 * 1024 * 1024;
 const maximumPdfPages = 512;
@@ -47,6 +48,7 @@ export function PdfPlanPlot({
   placements,
   assets,
   labels = [],
+  fixtures = [], frames = [], library, selectedId, onSelect,
   onPlacementsChanged,
   onPageChange,
   onPlaceTarget,
@@ -62,7 +64,9 @@ export function PdfPlanPlot({
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [placeKind, setPlaceKind] = useState<"fixture" | "device" | null>(null);
-  const [selectedTargetId, setSelectedTargetId] = useState<string | null>(null);
+  const [localSelection, setLocalSelection] = useState<string | null>(null);
+  const selectedTargetId = selectedId === undefined ? localSelection : selectedId ?? localSelection;
+  const markers = new Map(fixtureMarkers(fixtures, frames, library).map(marker => [marker.fixture.id, marker]));
   const [errorMessage, setErrorMessage] = useState("");
   const readPdf = assets.readPdf;
 
@@ -268,9 +272,14 @@ export function PdfPlanPlot({
       { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
       { pageWidth: pageSize.width, pageHeight: pageSize.height, zoom, panX: pan.x, panY: pan.y },
     );
-    if (point) onPlaceTarget(placeKind, point, page.id);
+    if (point) {
+      onPlaceTarget(placeKind, point, page.id);
+      setPlaceKind(null);
+    }
   }
 
+  const selected = selectedTargetId && pagePlacements.some(item =>
+    item.target.kind === "fixture" && item.target.id === selectedTargetId) && markers.get(selectedTargetId);
   return (
     <section className="fixture-plot pdf-plan-plot" aria-label="Venue plan">
       <div className="pdf-plan-heading">
@@ -338,6 +347,11 @@ export function PdfPlanPlot({
               {pagePlacements.map(placement => {
                 const key = `${placement.target.kind}:${placement.target.id}`;
                 const label = labelsByTarget.get(key);
+                const marker = placement.target.kind === "fixture" && markers.get(placement.target.id);
+                function select() {
+                  setLocalSelection(marker && selectedId !== undefined ? null : placement.target.id);
+                  onSelect?.(marker ? placement.target.id : null);
+                }
                 return (
                   <button
                     type="button"
@@ -348,9 +362,9 @@ export function PdfPlanPlot({
                       top: `${placement.y * 100}%`,
                       rotate: `${placement.rotationDeg}deg`,
                     }}
-                    aria-label={`${label?.label ?? `${placement.target.kind} ${placement.target.id}`}${label?.detail ? `, ${label.detail}` : ""}`}
+                    aria-label={marker ? marker.label : `${label?.label ?? `${placement.target.kind} ${placement.target.id}`}${label?.detail ? `, ${label.detail}` : ""}`}
                     aria-pressed={selectedTargetId === placement.target.id}
-                    onClick={() => setSelectedTargetId(placement.target.id)}
+                    onClick={select}
                     onKeyDown={event => {
                       const step = event.shiftKey ? 0.01 : 0.002;
                       const delta = {
@@ -358,6 +372,7 @@ export function PdfPlanPlot({
                         ArrowLeft: [-step, 0], ArrowRight: [step, 0],
                       }[event.key];
                       if (!delta) return;
+                      select();
                       event.preventDefault();
                       movePlacement(placement.target.id, placement.x + delta[0]!, placement.y + delta[1]!);
                     }}
@@ -370,7 +385,7 @@ export function PdfPlanPlot({
                         clientX: event.clientX, clientY: event.clientY,
                         x: placement.x, y: placement.y,
                       };
-                      setSelectedTargetId(placement.target.id);
+                      select();
                     }}
                     onPointerMove={event => {
                       const drag = dragRef.current;
@@ -384,10 +399,12 @@ export function PdfPlanPlot({
                     onPointerUp={() => { dragRef.current = null; }}
                     onLostPointerCapture={() => { dragRef.current = null; }}
                   >
-                    <span className="plot-lamp" />
-                    <span className="plot-caption">
-                      <span>{label?.label ?? placement.target.kind}</span>
-                    </span>
+                    {marker ? <FixtureLight marker={marker} /> : <>
+                      <span className="plot-lamp" />
+                      <span className="plot-caption">
+                        <span>{label?.label ?? placement.target.kind}</span>
+                      </span>
+                    </>}
                   </button>
                 );
               })}
@@ -395,6 +412,7 @@ export function PdfPlanPlot({
           </div>
         )}
       </div>
+      {selected && <FixtureDetails marker={selected} />}
     </section>
   );
 }

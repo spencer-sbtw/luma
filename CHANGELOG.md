@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Added a session scene recorder for up to 512 consecutive sACN universes, with timed recall, pause, start offset, looping and desktop-armed unicast or multicast playback at priority 0–200.
+- Added a token-protected local web console and v1 API for scene control and read-only fixture monitoring.
+
+- Venue plan is now the main view. Fixtures retain their relative positions when adding a PDF and display live levels on the document. File groups all imports, Edit opens fixture controls and View manages the patch panel, node lists and release notes.
+- Receive-only sACN starts automatically on all IPv4 interfaces at UDP port 5568 and follows patch edits. Failed connections retry automatically.
+
 - Project saves now omit unused built-in fixture profiles while retaining imported and previously saved profiles.
 
 - Added a reviewed, session-only show import for grandMA2 XML patches, MVR 1.5/1.6 files and GDTF 1.1/1.2 fixture types. Importers require explicit source-universe-to-sACN mapping; unpatched, ambiguous or unsupported records remain unresolved with warnings.

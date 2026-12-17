@@ -30,10 +30,9 @@ export function App({ load }: { load: Loader }) {
 
   if (state.status === "ready") {
     return (
-      <Desk input={input} title={state.workspace.project.name} chooseShow={chooseShow}>
-        <Inventory nodes={state.workspace.nodes} />
+      <Desk input={input} title={state.workspace.project.name} chooseShow={chooseShow}
+        inventory={<Inventory nodes={state.workspace.nodes} />} releases={<Releases version={version} />}>
         <ImportPanel choose={chooseDmxlan} />
-        <Releases version={version} />
       </Desk>
     );
   }

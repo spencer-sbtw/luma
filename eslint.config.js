@@ -6,7 +6,7 @@ export default ts.config(
   ...ts.configs.recommended,
   {
     files: ["src/**/*.{ts,tsx}"],
-    ignores: ["src/shared/ipc.ts"],
+    ignores: ["src/shared/ipc.ts", "src/shared/scenes.ts"],
     rules: {
       "no-restricted-imports": ["error", { patterns: ["@tauri-apps/*"] }],
     },

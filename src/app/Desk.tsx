@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { SceneConsole } from '../features/scenes/SceneConsole';
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   entityId, modeFor, nextPosition, profiles as defaultProfiles, type Fixture, type Profile,
 } from "../domain/fixtures";
 import type { Input } from "../domain/frames";
 import type { FixtureTypeV1, FixtureV1, PatchBreakV1, PlacementV1, ProjectV1 } from "../domain/project";
-import { projectAssetSourceV1, projectCommandsV1 } from "../shared/ipc";
-import { InputBar } from "../features/input/InputBar";
+import { publishPlot, projectAssetSourceV1, projectCommandsV1 } from "../shared/ipc";
+import { MenuBar } from "./MenuBar";
 import { useInput } from "../features/input/useInput";
 import { PatchEditor } from "../features/patch/PatchEditor";
 import { FixturePlot } from "../features/plot/FixturePlot";
@@ -18,6 +19,8 @@ type DeskProps = {
   input: Input;
   title: string;
   children: ReactNode;
+  inventory?: ReactNode;
+  releases?: ReactNode;
   chooseShow?: () => Promise<Show | null>;
   projectCommands?: ProjectCommandsV1;
 };
@@ -42,7 +45,7 @@ function emptyProject(name: string): ProjectV1 {
   };
 }
 
-export function Desk({ input, title, children, chooseShow, projectCommands = projectCommandsV1 }: DeskProps) {
+export function Desk({ input, title, children, inventory, releases, chooseShow, projectCommands = projectCommandsV1 }: DeskProps) {
   const [fixtures, onChange] = useState<Fixture[]>([]);
   const [library, setLibrary] = useState<readonly Profile[]>(defaultProfiles);
   const [selectedId, onSelect] = useState<string | null>(null);
@@ -53,14 +56,38 @@ export function Desk({ input, title, children, chooseShow, projectCommands = pro
   const [fileName, setFileName] = useState("");
   const [projectMessage, setProjectMessage] = useState("");
   const [projectError, setProjectError] = useState("");
-  const [openMenu, setOpenMenu] = useState<"file" | "edit" | "view" | null>(null);
   const [showPatch, setShowPatch] = useState(true);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [scenePhase, setScenePhase] = useState("idle");
+  const [panel, setPanel] = useState("");
+  function inspect(name: string) {
+    setPanel(name);
+    dialog.current?.showModal();
+  }
+  function editPatch(create: boolean) {
+    if (create) onSelect(null);
+    setShowPatch(true);
+    requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".patch-editor input")?.focus());
+  }
   const dirty = JSON.stringify(project) !== baseline;
   const universes = [...new Set(fixtures.map(f => f.universe))].sort((a, b) => a - b);
   const monitor = useInput(input, universes.join(","));
   const editor = { fixtures, selectedId, onSelect, onChange: changeFixtures };
   const selectedPage = project.pages.find(page => page.id === selectedPageId) ?? project.pages[0] ?? null;
+
+  useEffect(() => {
+    if (!("__TAURI_INTERNALS__" in window)) return;
+    const timer = window.setTimeout(() => {
+      const markers = fixtures.flatMap(fixture => {
+        const mode = modeFor(fixture, library);
+        if (!mode) return [];
+        const { name, universe, address, x, y } = fixture;
+        return [{ name, universe, address, x, y, channels: mode.channels, footprint: mode.footprint }];
+      });
+      void publishPlot(markers).catch(() => setProjectError("Browser plot update failed."));
+    }, 100);
+    return () => window.clearTimeout(timer);
+  }, [fixtures, library]);
 
   function syncSessionPatch(nextFixtures: Fixture[], nextLibrary = library) {
     setProject(current => {
@@ -178,21 +205,6 @@ export function Desk({ input, title, children, chooseShow, projectCommands = pro
     onSelect(nextFixtures[0]?.id ?? null);
   }
 
-  useEffect(() => {
-    function closeMenus(event: PointerEvent) {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) setOpenMenu(null);
-    }
-    document.addEventListener("pointerdown", closeMenus);
-    return () => document.removeEventListener("pointerdown", closeMenus);
-  }, []);
-
-  function menuKeys(event: ReactKeyboardEvent<HTMLButtonElement>, menu: "file" | "edit" | "view") {
-    if (event.key === "ArrowDown" || event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      setOpenMenu(openMenu === menu ? null : menu);
-    }
-  }
-
   function currentProject() {
     return project ?? emptyProject(title);
   }
@@ -257,12 +269,12 @@ export function Desk({ input, title, children, chooseShow, projectCommands = pro
         const placed = new Set(placements.map(item => `${item.target.kind}:${item.target.id}`));
         const unplaced = current.fixtures.filter(fixture => !placed.has(`fixture:${fixture.id}`));
         for (const [index, fixture] of unplaced.entries()) {
-          const columns = 16;
+          const position = fixtures.find(item => item.id === fixture.id) ?? nextPosition(fixtures.slice(0, index));
           placements.push({
             target: { kind: "fixture", id: fixture.id },
             pageId: firstPageId,
-            x: ((index % columns) + 0.5) / columns,
-            y: (Math.floor(index / columns) + 0.5) / columns,
+            x: position.x / 100,
+            y: position.y / 100,
             rotationDeg: 0,
           });
         }
@@ -276,7 +288,7 @@ export function Desk({ input, title, children, chooseShow, projectCommands = pro
       return next;
     });
     setSelectedPageId(firstPageId ?? selectedPageId);
-    setProjectMessage("PDF staged locally. Accept the page references to keep them in the project.");
+    setProjectMessage("PDF added to the plan. Save the project to keep it.");
   }
 
   function changePagePlacements(next: PlacementV1[]) {
@@ -294,11 +306,16 @@ export function Desk({ input, title, children, chooseShow, projectCommands = pro
     }));
   }
 
+  const placedTargets = new Set(project.placements.map(item => `${item.target.kind}:${item.target.id}`));
+  const hasUnplaced = selectedPage && (
+    project.fixtures.some(f => !placedTargets.has(`fixture:${f.id}`)) ||
+    project.devices.some(d => !placedTargets.has(`device:${d.id}`))
+  );
+
   function placeTarget(kind: "fixture" | "device", point: { x: number; y: number }, pageId: string) {
-    const placed = new Set(project.placements.map(item => `${item.target.kind}:${item.target.id}`));
     const targetId = kind === "fixture"
-      ? project.fixtures.find(item => !placed.has(`fixture:${item.id}`))?.id
-      : project.devices.find(item => !placed.has(`device:${item.id}`))?.id;
+      ? project.fixtures.find(item => !placedTargets.has(`fixture:${item.id}`))?.id
+      : project.devices.find(item => !placedTargets.has(`device:${item.id}`))?.id;
     if (!targetId) {
       setProjectMessage(`There are no unplaced ${kind === "fixture" ? "fixtures" : "nodes"} to place.`);
       return;
@@ -329,57 +346,44 @@ export function Desk({ input, title, children, chooseShow, projectCommands = pro
     <>
       <header className="app-bar">
         <strong className="brand">Luma</strong>
-        <nav className="application-menu" aria-label="Application menu" ref={menuRef}>
-          <div className="menu-root">
-            <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={openMenu === "file"}
-              onKeyDown={event => menuKeys(event, "file")} onClick={() => setOpenMenu(openMenu === "file" ? null : "file")}>File</button>
-            {openMenu === "file" && (
-              <div role="menu" className="menu-popup">
-                <button role="menuitem" type="button" onClick={() => { setOpenMenu(null); void openProject(); }}>Open project…</button>
-                <button role="menuitem" type="button" onClick={() => { setOpenMenu(null); void saveProject(); }}>Save project…</button>
-                <button role="menuitem" type="button" onClick={() => { setOpenMenu(null); void exportProject(); }}>Export project copy…</button>
-                <button role="menuitem" type="button" onClick={() => { setOpenMenu(null); void importPdf(); }}>Import PDF plan…</button>
-                <a role="menuitem" href="#show-import" onClick={() => setOpenMenu(null)}>Import MA2 XML / MVR / GDTF…</a>
-                <a role="menuitem" href="#dmxlan-import" onClick={() => setOpenMenu(null)}>Import dmXLAN…</a>
-              </div>
-            )}
-          </div>
-          <div className="menu-root">
-            <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={openMenu === "edit"}
-              onKeyDown={event => menuKeys(event, "edit")} onClick={() => setOpenMenu(openMenu === "edit" ? null : "edit")}>Edit</button>
-            {openMenu === "edit" && (
-              <div role="menu" className="menu-popup">
-                <button role="menuitem" type="button" onClick={() => { setShowPatch(false); setOpenMenu(null); }}>Hide patch editor</button>
-                <button role="menuitem" type="button" onClick={() => { setShowPatch(true); setOpenMenu(null); }}>Show patch editor</button>
-              </div>
-            )}
-          </div>
-          <div className="menu-root">
-            <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={openMenu === "view"}
-              onKeyDown={event => menuKeys(event, "view")} onClick={() => setOpenMenu(openMenu === "view" ? null : "view")}>View</button>
-            {openMenu === "view" && (
-              <div role="menu" className="menu-popup">
-                <a role="menuitem" href="#venue-plan" onClick={() => setOpenMenu(null)}>Venue plan</a>
-                <a role="menuitem" href="#patch-editor" onClick={() => { setShowPatch(true); setOpenMenu(null); }}>Patch editor</a>
-              </div>
-            )}
-          </div>
-        </nav>
-        <div className="status-cluster">
-          <span role="status" className={`badge ${dirty ? "unsaved" : ""}`}>{dirty ? "Unsaved" : fileName ? "Saved" : "Session"}</span>
-          <span role="status" className="badge">{monitor.phase}</span>
-        </div>
+        <MenuBar groups={[
+          { label: "File", items: [
+            { label: "Open project…", run: openProject },
+            { label: "Save project…", run: saveProject },
+            { label: "Export project copy…", run: exportProject },
+          ] },
+          { label: "Edit", items: [
+            { label: "New fixture", run: () => editPatch(true) },
+            { label: "Edit patch", run: () => editPatch(false) },
+          ] },
+          { label: "View", items: [
+            { label: showPatch ? "Hide patch editor" : "Show patch editor", run: () => setShowPatch(!showPatch) },
+            { label: "Scenes & web access", run: () => inspect("Scenes") },
+            { label: "Offline nodes", run: () => inspect("Offline nodes") },
+            { label: "Simulated nodes", run: () => inspect("Simulated nodes") },
+            { label: "Release notes", run: () => inspect("Release notes") },
+          ] },
+        ]} imports={[
+          { label: "PDF plan…", run: importPdf },
+          { label: "MA2 XML / MVR / GDTF…", run: () => inspect("Show import") },
+          { label: "dmXLAN…", run: () => inspect("Offline nodes") },
+        ]} />
+        <button className="scene-open" data-active={scenePhase !== "idle"} onClick={() => inspect("Scenes")}>
+          {scenePhase === "idle" ? "Scenes" : scenePhase}
+        </button>
+        <h1 title={project.name}>{project.name}</h1>
+        <span className={dirty ? "unsaved" : "saved"} role="status">{dirty ? "Unsaved" : fileName ? "Saved" : "Session"}</span>
+        <span role="status" className="receiver" title="Receive only · 0.0.0.0:5568">sACN {monitor.phase}</span>
       </header>
       <main className="desk">
-        <div className="eyebrow">Offline project · Session patch closes with the app</div>
-        <h1>{project.name}</h1>
-        <InputBar monitor={monitor} count={universes.length} />
+        {monitor.error && <p role="alert">{monitor.error}</p>}
         {projectError && <p role="alert">{projectError}</p>}
         {projectMessage && <p role="status">{projectMessage}</p>}
         <div className={`desk-grid${showPatch ? "" : " plot-only"}`}>
           <div id="venue-plan" className="central-plan">
             {selectedPage ? (
               <PdfPlanPlot
+                {...editor} library={library} frames={monitor.frames}
                 page={selectedPage}
                 pages={project.pages}
                 placements={project.placements}
@@ -390,33 +394,28 @@ export function Desk({ input, title, children, chooseShow, projectCommands = pro
                 ]}
                 onPlacementsChanged={changePagePlacements}
                 onPageChange={page => setSelectedPageId(page.id)}
-                onPlaceTarget={placeTarget}
+                onPlaceTarget={hasUnplaced ? placeTarget : undefined}
               />
             ) : (
-              <>
-                <section className="plan-empty" aria-labelledby="venue-plan-title">
-                  <h2 id="venue-plan-title">Venue plan</h2>
-                  <p>No PDF plan is loaded. Import a local PDF to begin.</p>
-                  <button type="button" onClick={() => void importPdf()}>Import PDF plan</button>
-                </section>
-                <FixturePlot {...editor} frames={monitor.frames} library={library} />
-              </>
+              <FixturePlot {...editor} frames={monitor.frames} library={library} />
             )}
           </div>
-          {showPatch && (
-            <aside id="patch-editor" className="side-editor" aria-label="Patch editor">
-              <PatchEditor {...editor} onChange={changeFixtures} library={library} />
-            </aside>
-          )}
+          <aside hidden={!showPatch} id="patch-editor" className="side-editor" aria-label="Patch editor">
+            <PatchEditor key={project.id} {...editor} onChange={changeFixtures} library={library} />
+          </aside>
         </div>
-        <div className="secondary-workflows">
-          {chooseShow && (
-            <div id="show-import">
-              <ShowImportPanel choose={chooseShow} onImport={addShow} />
-            </div>
-          )}
-          <div id="dmxlan-import">{children}</div>
-        </div>
+        <dialog ref={dialog} aria-label={panel} className="workflow">
+          <div className="dialog-bar"><strong>{panel}</strong>
+            <button onClick={() => dialog.current?.close()}>Close</button>
+          </div>
+          <div hidden={panel !== "Scenes"}><SceneConsole onPhase={setScenePhase} /></div>
+          <div hidden={panel !== "Show import"}>
+            {chooseShow && <ShowImportPanel choose={chooseShow} onImport={addShow} />}
+          </div>
+          <div hidden={panel !== "Offline nodes"}>{children}</div>
+          <div hidden={panel !== "Simulated nodes"}>{inventory}</div>
+          <div hidden={panel !== "Release notes"}>{releases}</div>
+        </dialog>
       </main>
     </>
   );

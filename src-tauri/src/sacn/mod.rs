@@ -1,4 +1,6 @@
-//! Opt-in, receive-only unicast sampler. Dropping the receiver closes its socket.
+//! Bounded sACN receiver and explicit playback transport.
+mod output;
+pub use output::Output;
 
 mod packet;
 mod streams;
@@ -20,6 +22,9 @@ pub struct Sample {
 pub struct Receiver {
     socket: UdpSocket,
     sampler: Sampler,
+    preview: Vec<u16>,
+    recording: std::ops::Range<u16>,
+    multicast: bool,
 }
 
 struct Sampler {
@@ -30,8 +35,8 @@ struct Sampler {
 
 fn validate(address: &str, universes: &[u16]) -> io::Result<Ipv4Addr> {
     let ip = address.parse::<Ipv4Addr>().map_err(io::Error::other)?;
-    if !(1..=223).contains(&ip.octets()[0])
-        || !(1..=16).contains(&universes.len())
+    if (!ip.is_unspecified() && !(1..=223).contains(&ip.octets()[0]))
+        || universes.len() > 16
         || universes
             .iter()
             .enumerate()
@@ -43,23 +48,102 @@ fn validate(address: &str, universes: &[u16]) -> io::Result<Ipv4Addr> {
 }
 
 impl Receiver {
+    pub fn subscribe(&mut self, address: &str, universes: &[u16]) -> io::Result<()> {
+        let ip = validate(address, universes)?;
+        if self.socket.local_addr()?.ip() != ip {
+            return Err(ErrorKind::AddrInUse.into());
+        }
+        self.preview = universes.to_vec();
+        self.refresh();
+        Ok(())
+    }
+
     pub fn bind(address: &str, universes: &[u16]) -> io::Result<Self> {
         let ip = validate(address, universes)?;
         let socket = UdpSocket::bind((ip, 5568))?;
         socket.set_nonblocking(true)?;
+        // Platforms with lower socket buffer ceilings can still receive.
+        let _ = socket2::SockRef::from(&socket).set_recv_buffer_size(4 * 1024 * 1024);
         Ok(Self {
             socket,
+            preview: universes.to_vec(),
+            recording: 0..0,
+            multicast: false,
             sampler: Sampler::new(universes, Instant::now()),
         })
     }
 
-    pub fn poll(&mut self) -> io::Result<Vec<Sample>> {
-        self.sampler.poll(Instant::now(), |buf| {
+    fn refresh(&mut self) {
+        let mut all = self.preview.clone();
+        all.extend(self.recording.clone());
+        self.sampler.streams.subscribe(&all);
+    }
+
+    pub(crate) fn capturing(&self) -> bool {
+        !self.recording.is_empty()
+    }
+
+    pub(crate) fn capture(&mut self, first: u16, count: u16, multicast: bool) -> io::Result<()> {
+        if self.capturing()
+            || first == 0
+            || !(1..=512).contains(&count)
+            || u32::from(first) + u32::from(count) > 64000
+        {
+            return Err(ErrorKind::InvalidInput.into());
+        }
+        let range = first..first + count;
+        if multicast {
+            for u in range.clone() {
+                if let Err(err) = self
+                    .socket
+                    .join_multicast_v4(&output::group(u), &Ipv4Addr::UNSPECIFIED)
+                {
+                    for prior in first..u {
+                        let _ = self
+                            .socket
+                            .leave_multicast_v4(&output::group(prior), &Ipv4Addr::UNSPECIFIED);
+                    }
+                    return Err(err);
+                }
+            }
+        }
+        self.recording = range;
+        self.multicast = multicast;
+        self.refresh();
+        Ok(())
+    }
+
+    pub(crate) fn end_capture(&mut self) {
+        if self.multicast {
+            for u in self.recording.clone() {
+                let _ = self
+                    .socket
+                    .leave_multicast_v4(&output::group(u), &Ipv4Addr::UNSPECIFIED);
+            }
+        }
+        self.recording = 0..0;
+        self.multicast = false;
+        self.refresh();
+    }
+
+    pub(crate) fn snapshot(&self) -> Vec<(u16, Vec<u8>)> {
+        self.sampler
+            .streams
+            .snapshot(self.recording.clone(), Instant::now())
+    }
+
+    pub(crate) fn preview(&self) -> Vec<Sample> {
+        self.sampler
+            .streams
+            .filtered(Instant::now(), |u| self.preview.contains(&u))
+    }
+
+    pub(crate) fn drain(&mut self) -> io::Result<bool> {
+        self.sampler.drain(Instant::now(), |buf| {
             self.socket.recv_from(buf).map(|(n, _)| n)
         })
     }
 }
-
 impl Sampler {
     fn new(universes: &[u16], now: Instant) -> Self {
         Self {
@@ -69,11 +153,21 @@ impl Sampler {
         }
     }
 
+    #[cfg(test)]
     fn poll(
         &mut self,
         now: Instant,
-        mut read: impl FnMut(&mut [u8]) -> io::Result<usize>,
+        read: impl FnMut(&mut [u8]) -> io::Result<usize>,
     ) -> io::Result<Vec<Sample>> {
+        self.drain(now, read)?;
+        Ok(self.streams.samples(now))
+    }
+
+    fn drain(
+        &mut self,
+        now: Instant,
+        mut read: impl FnMut(&mut [u8]) -> io::Result<usize>,
+    ) -> io::Result<bool> {
         // After suspension, queued datagrams have unknown arrival times.
         self.discarding |= now.duration_since(self.last_poll) >= LOSS;
         self.last_poll = now;
@@ -84,7 +178,7 @@ impl Sampler {
                 Ok(_) => {}
                 Err(e) if e.kind() == ErrorKind::WouldBlock => {
                     self.discarding = false;
-                    break;
+                    return Ok(false);
                 }
                 // Winsock reports oversized UDP datagrams as WSAEMSGSIZE.
                 #[cfg(windows)]
@@ -93,6 +187,6 @@ impl Sampler {
                 Err(e) => return Err(e),
             }
         }
-        Ok(self.streams.samples(now))
+        Ok(true)
     }
 }

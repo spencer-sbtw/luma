@@ -5,7 +5,63 @@ use luma::persistence::{
     import_pdf_from_path, FileCommandResultV1, PdfAssetV1, PlanPageV1, ProjectErrorCodeV1,
     ProjectErrorV1, ProjectStore, ProjectV1,
 };
+use luma::{
+    scenes::{Action, Scenes},
+    web::WebHost,
+};
+use serde_json::{json, Value};
+use std::sync::{Arc, Mutex};
 use tauri::{Manager, State};
+
+type Plot = Arc<Mutex<Vec<PlotMarker>>>;
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlotMarker {
+    name: String,
+    footprint: u16,
+    x: f64,
+    y: f64,
+    universe: u16,
+    address: u16,
+    channels: std::collections::BTreeMap<String, u16>,
+}
+
+#[tauri::command]
+fn publish_plot_v1(state: State<'_, Plot>, markers: Vec<PlotMarker>) -> Result<(), &'static str> {
+    if markers.len() > 256
+        || markers.iter().any(|m| {
+            m.name.len() > 512
+                || !(1..=512).contains(&m.footprint)
+                || !(0.0..=100.0).contains(&m.x)
+                || !(0.0..=100.0).contains(&m.y)
+                || !(1..=63999).contains(&m.universe)
+                || !(1..=512).contains(&m.address)
+                || m.channels.iter().any(|(k, v)| {
+                    !matches!(
+                        k.as_str(),
+                        "intensity" | "red" | "green" | "blue" | "white" | "amber"
+                    ) || !(1..=512).contains(v)
+                })
+        })
+    {
+        return Err("Invalid plot");
+    }
+    *state.lock().map_err(|_| "Plot unavailable")? = markers;
+    Ok(())
+}
+
+#[tauri::command]
+fn scene_v1(scenes: State<'_, Scenes>, action: Action) -> Result<Value, String> {
+    scenes.run(action, true)
+}
+#[tauri::command]
+fn web_info_v1(host: State<'_, Result<WebHost, String>>) -> Result<Value, String> {
+    host.inner()
+        .as_ref()
+        .map(|h| json!({"url":h.url,"token":h.token}))
+        .map_err(Clone::clone)
+}
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -233,7 +289,7 @@ async fn preview_dmxlan_v1() -> Result<Option<luma::importers::Preview>, &'stati
 
 #[tauri::command]
 fn start_input_v1(
-    monitor: State<'_, Monitor>,
+    monitor: State<'_, Arc<Monitor>>,
     address: String,
     universes: Vec<u16>,
 ) -> Result<(), &'static str> {
@@ -241,12 +297,12 @@ fn start_input_v1(
 }
 
 #[tauri::command]
-fn read_input_v1(monitor: State<'_, Monitor>) -> Result<Vec<Frame>, &'static str> {
+fn read_input_v1(monitor: State<'_, Arc<Monitor>>) -> Result<Vec<Frame>, &'static str> {
     monitor.poll()
 }
 
 #[tauri::command]
-fn stop_input_v1(monitor: State<'_, Monitor>) {
+fn stop_input_v1(monitor: State<'_, Arc<Monitor>>) {
     monitor.stop();
 }
 
@@ -263,17 +319,44 @@ fn smoke_ready(app: tauri::AppHandle) {
 }
 
 fn main() {
+    let monitor = Arc::new(Monitor::default());
+    let scenes = Scenes::new(monitor.clone());
+    let plot = Plot::default();
     let builder = tauri::Builder::default()
-        .manage(Monitor::default())
+        .manage(monitor.clone())
+        .manage(scenes.clone())
+        .manage(plot.clone())
+        .setup(move |app|{
+            let assets=app.asset_resolver();
+            let host=WebHost::start(move |name|assets.get(name.to_owned()).map(|asset|(asset.mime_type,asset.bytes)),move |value|{
+                if value==json!({"op":"plot"}){
+                    let markers=plot.lock().map_err(|_|"Plot unavailable")?;
+                    return Ok(json!({"markers":*markers,"frames":monitor.poll().map_err(|_|"Monitor unavailable")?}));
+                }
+                let action=serde_json::from_value(value).map_err(|_|"Invalid scene command")?;
+                scenes.run(action,false)
+            });
+            app.manage(host);
+            Ok(())
+        })
+        .on_window_event(|window,event|{
+            if matches!(event,tauri::WindowEvent::Destroyed){
+                let _=window.state::<Scenes>().run(Action::Disarm,true);
+            }
+        })
         .manage(ProjectStore::default())
         .on_page_load(|webview, payload| {
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
-                webview.state::<Monitor>().stop();
+                let _=webview.state::<Scenes>().run(Action::Disarm,true);
+                webview.state::<Arc<Monitor>>().stop();
             }
         });
     #[cfg(feature = "smoke")]
     let builder = builder.invoke_handler(tauri::generate_handler![
         workspace_v1,
+        web_info_v1,
+        scene_v1,
+        publish_plot_v1,
         import_pdf_v1,
         open_project_v1,
         read_project_pdf_v1,
@@ -289,6 +372,9 @@ fn main() {
     #[cfg(not(feature = "smoke"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
         workspace_v1,
+        web_info_v1,
+        scene_v1,
+        publish_plot_v1,
         import_pdf_v1,
         open_project_v1,
         read_project_pdf_v1,

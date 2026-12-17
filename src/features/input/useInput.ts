@@ -1,51 +1,39 @@
-import { useEffect, useState } from "react";
-import { staleMs, type Input, type Frame } from "../../domain/frames";
+import { useEffect, useRef, useState } from "react";
+import { maxUniverses, staleMs, type Input, type Frame } from "../../domain/frames";
 
-export type Phase = "Offline" | "Starting" | "Listening" | "Stopping" | "Stop failed";
+export type Phase = "Starting" | "Listening" | "Retrying";
 
-// Only one poll at a time. Ignore late results after stop or a subscription change.
 export function useInput(input: Input, universeKey: string) {
-  const [phase, setPhase] = useState<Phase>("Offline");
+  const [phase, setPhase] = useState<Phase>("Starting");
   const [error, setError] = useState("");
   const [frames, setFrames] = useState<readonly Frame[]>([]);
   const [subscription, setSubscription] = useState("");
+  const queue = useRef(Promise.resolve());
+  const all = universeKey ? universeKey.split(",") : [];
+  const key = all.slice(0, maxUniverses).join(",");
 
-  async function start(address: string) {
-    if (phase !== "Offline") return;
-    setPhase("Starting");
-    setError("");
-    setSubscription(universeKey);
-    try {
-      await input.start(address, universeKey.split(",").map(Number));
-      setPhase("Listening");
-    } catch {
-      setError("Cannot listen. Check the local IPv4 address and whether UDP port 5568 is available.");
-      setPhase("Offline");
-    }
-  }
-
-  async function stop(message = "") {
-    setPhase("Stopping");
-    setFrames([]);
-    try {
-      await input.stop();
-      setError(message);
-      setPhase("Offline");
-    } catch {
-      setError("Could not confirm the listener stopped. Retry Stop or close Luma.");
-      setPhase("Stop failed");
-    }
-  }
+  useEffect(() => () => {
+    queue.current = queue.current.then(() => input.stop()).catch(() => {});
+  }, [input]);
 
   useEffect(() => {
-    if (phase !== "Listening") return;
-    if (universeKey !== subscription) {
-      void stop("Patched universes changed. Start listening again to use the new selection.");
-      return;
-    }
     let cancelled = false;
     let timer: number;
     let expiry: number;
+    let timeout: number;
+    const universes = key ? key.split(",").map(Number) : [];
+    setPhase("Starting");
+    setError("");
+    setFrames([]);
+
+    function retry(message: string) {
+      if (cancelled) return;
+      window.clearTimeout(expiry);
+      setFrames([]);
+      setError(message);
+      setPhase("Retrying");
+      timer = window.setTimeout(() => connect(true), 2000);
+    }
 
     // Age each snapshot even while the next IPC response is pending.
     function display(snapshot: readonly Frame[], received: number) {
@@ -60,32 +48,49 @@ export function useInput(input: Input, universeKey: string) {
     }
 
     async function poll() {
-      const timeout = window.setTimeout(() => {
-        if (!cancelled) {
-          cancelled = true;
-          void stop("Input timed out. Restart the listener.");
-        }
+      let timedOut = false;
+      timeout = window.setTimeout(() => {
+        timedOut = true;
+        retry("sACN timed out. Retrying automatically.");
       }, staleMs);
       try {
         const requested = performance.now();
         const snapshot = await input.read();
-        if (!cancelled) {
+        if (!cancelled && !timedOut) {
           display(snapshot, requested);
           timer = window.setTimeout(poll, 50);
         }
       } catch {
-        if (!cancelled) void stop("Input unavailable. Check the interface and retry.");
+        if (!timedOut) retry("sACN unavailable. Retrying automatically.");
       } finally {
-        window.clearTimeout(timeout);
+        if (!cancelled && !timedOut) window.clearTimeout(timeout);
       }
     }
-    void poll();
+
+    // Serialize changes so a delayed bind cannot overwrite a newer patch.
+    function connect(reset: boolean) {
+      queue.current = queue.current.then(async () => {
+        if (cancelled) return;
+        if (reset) await input.stop();
+        if (cancelled) return;
+        await input.start("0.0.0.0", universes);
+        if (cancelled) return;
+        setSubscription(key);
+        setError("");
+        setPhase("Listening");
+        void poll();
+      }).catch(() => retry("Cannot listen on UDP port 5568. Retrying automatically."));
+    }
+
+    connect(false);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
       window.clearTimeout(expiry);
+      window.clearTimeout(timeout);
     };
-  }, [input, phase, subscription, universeKey]);
+  }, [input, key]);
 
-  return { start, stop, phase, error, frames: phase === "Listening" && universeKey === subscription ? frames : [] };
+  const limit = all.length > maxUniverses ? `Only the first ${maxUniverses} patched universes are monitored.` : "";
+  return { phase, error: error || limit, frames: phase === "Listening" && key === subscription ? frames : [] };
 }

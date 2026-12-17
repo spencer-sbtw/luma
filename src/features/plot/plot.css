@@ -1,4 +1,8 @@
 .fixture-plot {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
   min-width: 0;
   container-type: inline-size;
 }
@@ -8,8 +12,8 @@
   border: 1px solid var(--line);
   border-radius: 0.65rem;
   overflow: hidden;
-  min-height: 24rem;
-  height: clamp(24rem, 58vh, 52rem);
+  min-height: 12rem;
+  flex: 1;
   background: radial-gradient(#35424e 1px, transparent 1px) 50% 50% / 1.25rem 1.25rem, #0c1118;
 }
 
@@ -78,12 +82,13 @@
   font-size: 0.8rem;
 }
 
-.pdf-plan-plot h2 { margin: 0; }
+.fixture-plot h2 { margin: 0; }
 .pdf-plan-heading {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0.5rem;
   margin-bottom: 0.75rem;
 }
 
@@ -106,7 +111,8 @@
 .pdf-plan-controls button,
 .pdf-place-controls button {
   min-width: 2.25rem;
-  min-height: 2.25rem;
+  min-height: 1.9rem;
+  padding: 0.25rem 0.55rem;
   border: 1px solid var(--line);
   border-radius: 0.4rem;
   background: #19212c;
@@ -118,13 +124,13 @@
 .pdf-plan-controls > span { min-width: 3.2rem; text-align: center; font-variant-numeric: tabular-nums; }
 .pdf-page-navigation { padding-right: 0.4rem; border-right: 1px solid var(--line); }
 .pdf-page-navigation span { min-width: 5.2rem; text-align: center; font-size: 0.85rem; }
-.pdf-place-controls { min-height: 2.7rem; margin-bottom: 0.5rem; }
+.pdf-place-controls { margin-bottom: 0.5rem; }
 .pdf-place-controls button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 
 .fixture-plot .pdf-plan-field {
   isolation: isolate;
-  min-height: 24rem;
-  height: clamp(24rem, 58vh, 52rem);
+  min-height: 12rem;
+  flex: 1;
   touch-action: none;
   cursor: grab;
   background: radial-gradient(#35424e 1px, transparent 1px) 50% 50% / 1.25rem 1.25rem, #0c1118;
@@ -166,8 +172,5 @@
   color: #f1f4fa;
 }
 
-@media (max-width: 760px) {
-  .pdf-plan-heading { flex-direction: column; }
-  .pdf-plan-controls { width: 100%; }
-  .fixture-plot .pdf-plan-field { height: min(58vh, 36rem); min-height: 20rem; }
-}
+.fixture-plot > p { margin: 0.5rem 0; font-size: 0.85rem; }
+.fixture-plot > .plot-details { margin-bottom: 0; overflow-wrap: anywhere; }

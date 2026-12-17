@@ -1,13 +1,47 @@
 use crate::sacn::Receiver;
 use schemars::JsonSchema;
 use serde::Serialize;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
 
-/// Owned by one desktop host. Binding and polling are explicit commands.
-/// No tasks or timers survive the lifetime of the webview.
 #[derive(Default)]
-pub struct Monitor(Mutex<Option<Receiver>>);
+struct State {
+    receiver: Option<Receiver>,
+    previewing: bool,
+    failed: bool,
+}
 
+/// The socket worker holds only a weak reference between bounded batches.
+pub struct Monitor(Arc<Mutex<State>>);
+
+impl Default for Monitor {
+    fn default() -> Self {
+        let state = Arc::new(Mutex::new(State::default()));
+        let weak = Arc::downgrade(&state);
+        thread::spawn(move || loop {
+            let delay = {
+                let Some(state) = weak.upgrade() else { break };
+                let Ok(mut state) = state.lock() else { break };
+                match state.receiver.as_mut().map(Receiver::drain) {
+                    Some(Ok(true)) => 0,
+                    Some(Ok(false)) => 2,
+                    Some(Err(_)) => {
+                        state.failed = true;
+                        10
+                    }
+                    None => 10,
+                }
+            };
+            if delay == 0 {
+                thread::yield_now();
+            } else {
+                thread::sleep(Duration::from_millis(delay));
+            }
+        });
+        Self(state)
+    }
+}
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Frame {
@@ -21,22 +55,77 @@ pub struct Frame {
 
 impl Monitor {
     pub fn start(&self, address: &str, universes: &[u16]) -> Result<(), &'static str> {
-        let mut current = self.0.lock().map_err(|_| "unavailable")?;
-        if current.is_some() {
-            return Err("already_active");
+        let mut state = self.0.lock().map_err(|_| "unavailable")?;
+        if let Some(receiver) = state.receiver.as_mut() {
+            receiver
+                .subscribe(address, universes)
+                .map_err(|_| "subscribe_failed")?;
+        } else {
+            state.receiver = Some(Receiver::bind(address, universes).map_err(|_| "bind_failed")?);
         }
-        *current = Some(Receiver::bind(address, universes).map_err(|_| "bind_failed")?);
+        state.previewing = true;
+        state.failed = false;
         Ok(())
     }
 
     pub fn stop(&self) {
-        self.0.lock().unwrap_or_else(|err| err.into_inner()).take();
+        let mut state = self.0.lock().unwrap_or_else(|err| err.into_inner());
+        state.previewing = false;
+        if !state.receiver.as_ref().is_some_and(Receiver::capturing) {
+            state.receiver = None;
+        }
+    }
+
+    pub fn capture(&self, first: u16, count: u16, multicast: bool) -> Result<(), &'static str> {
+        let mut state = self.0.lock().map_err(|_| "unavailable")?;
+        if state.receiver.is_none() {
+            state.receiver = Some(Receiver::bind("0.0.0.0", &[]).map_err(|_| "bind_failed")?);
+        }
+        let receiver = state.receiver.as_mut().ok_or("inactive")?;
+        if receiver.capturing() {
+            return Err("capture_active");
+        }
+        if let Err(err) = receiver.capture(first, count, multicast) {
+            if !state.previewing {
+                state.receiver = None;
+            }
+            return Err(if err.kind() == std::io::ErrorKind::InvalidInput {
+                "invalid_capture_range"
+            } else {
+                "multicast_join_failed"
+            });
+        }
+        Ok(())
+    }
+
+    pub fn end_capture(&self) {
+        let mut state = self.0.lock().unwrap_or_else(|err| err.into_inner());
+        if let Some(receiver) = state.receiver.as_mut() {
+            receiver.end_capture();
+        }
+        if !state.previewing {
+            state.receiver = None;
+        }
+    }
+
+    pub fn snapshot(&self) -> Vec<(u16, Vec<u8>)> {
+        let state = self.0.lock().unwrap_or_else(|err| err.into_inner());
+        state
+            .receiver
+            .as_ref()
+            .map(Receiver::snapshot)
+            .unwrap_or_default()
     }
 
     pub fn poll(&self) -> Result<Vec<Frame>, &'static str> {
-        let mut current = self.0.lock().map_err(|_| "unavailable")?;
-        let receiver = current.as_mut().ok_or("inactive")?;
-        let samples = receiver.poll().map_err(|_| "receive_failed")?;
+        let state = self.0.lock().map_err(|_| "unavailable")?;
+        if !state.previewing {
+            return Err("inactive");
+        }
+        if state.failed {
+            return Err("receive_failed");
+        }
+        let samples = state.receiver.as_ref().ok_or("inactive")?.preview();
         Ok(samples
             .into_iter()
             .map(|sample| Frame {

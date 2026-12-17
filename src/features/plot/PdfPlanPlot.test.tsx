@@ -79,6 +79,22 @@ function TestHost({ onPlacementsChanged }: { onPlacementsChanged: (items: Placem
 }
 
 describe("PDF plan plot", () => {
+  it("shows live levels and selects the same fixture on a PDF", async () => {
+    const onSelect = vi.fn();
+    const fixture = {
+      id: placement.target.id, name: "Front wash", profileId: "rgb", modeId: "rgb",
+      universe: 2, address: 2, x: 25, y: 40,
+    };
+    render(<PdfPlanPlot page={pageOne} placements={[placement]}
+      assets={{ readPdf: async () => new Uint8Array([37, 80, 68, 70]) }}
+      fixtures={[fixture]} frames={[{ universe: 2, ageMs: 1, slots: [0, 255, 90, 40] }]}
+      selectedId={fixture.id} onSelect={onSelect} onPlacementsChanged={vi.fn()} />);
+    const marker = await screen.findByRole("button", { name: /Front wash.*Peak 100%.*RGB 255 \/ 90 \/ 40/ });
+    expect(marker.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(marker);
+    expect(onSelect).toHaveBeenCalledWith(fixture.id);
+  });
+
   it("renders a bounded local PDF page behind canonical, keyboard-movable placements", async () => {
     const changed = vi.fn();
     render(<TestHost onPlacementsChanged={changed} />);

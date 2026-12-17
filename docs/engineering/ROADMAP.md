@@ -5,7 +5,7 @@
 | Area | Completed locally | Outstanding |
 |---|---|---|
 | M0 foundation | Desktop host, typed IPC, simulator, shared schemas and automated gates | Independent Linux and macOS startup results |
-| Fixture view | Responsive desktop layout, generic profile library, manual patch validation, movable 2D markers, opt-in unicast input and level projection | Lab verification and cross-platform layout checks |
+| Fixture view | Responsive desktop layout, generic profile library, manual patch validation, movable 2D markers, automatic wildcard unicast input and level projection | Lab verification and cross-platform layout checks |
 | M1 inventory | A bounded sACN input for patched fixtures is available for reuse | NIC picker, diagnostics, Art-Net and wider monitoring |
 | M2 offline project | Relative positions survive manual patch edits within a session | Project storage, migration, calibrated plans and undo |
 | dmXLAN exchange | [XML 4.0 node preview](adr/0004-dmxlan-import.md), reviewed session additions, primary sACN bindings and batch undo | More format evidence, stable identity and saved inventory |

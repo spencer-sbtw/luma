@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Desk } from "./Desk";
 import type { Show } from "../domain/show";
@@ -24,69 +24,23 @@ function setup() {
   };
   render(<Desk input={input} title="Test" chooseShow={async () => null}>{null}</Desk>);
   fireEvent.click(screen.getByRole("button", { name: "Add fixture" }));
-  fireEvent.change(screen.getByLabelText("Local IPv4 address"), { target: { value: "192.0.2.1" } });
-  expect(input.start).not.toHaveBeenCalled();
   return input;
 }
 
-it("listens only on request, projects a frame and stops after a universe edit", async () => {
+it("automatically listens on all interfaces and follows the patch", async () => {
   const input = setup();
-  fireEvent.click(screen.getByText("Start listening"));
   await screen.findByText("50%");
-  expect(input.start).toHaveBeenCalledWith("192.0.2.1", [1]);
+  expect(input.start).toHaveBeenCalledWith("0.0.0.0", [1]);
   fireEvent.change(screen.getByLabelText("sACN universe"), { target: { value: "2" } });
   fireEvent.click(screen.getByText("Apply changes"));
-  await waitFor(() => expect(input.stop).toHaveBeenCalledOnce());
-  await screen.findByText("Offline");
+  await waitFor(() => expect(input.start).toHaveBeenCalledWith("0.0.0.0", [2]));
+  expect(input.stop).not.toHaveBeenCalled();
   expect(screen.queryByText("50%")).toBeNull();
 });
 
-it("clears a failed input and reports an unconfirmed stop", async () => {
-  const input = setup();
-  input.read.mockRejectedValueOnce("private");
-  input.stop.mockRejectedValueOnce("private");
-  fireEvent.click(screen.getByText("Start listening"));
-  await screen.findByText("Stop failed");
-  expect(screen.queryByText(/private/)).toBeNull();
-  fireEvent.click(screen.getByText("Stop"));
-  await screen.findByText("Offline");
-  expect(input.stop).toHaveBeenCalledTimes(2);
-});
-
-it("does not poll on bind failure and allows a retry", async () => {
-  const input = setup();
-  input.start.mockRejectedValueOnce("private");
-  fireEvent.click(screen.getByText("Start listening"));
-  expect((await screen.findByRole("alert")).textContent).toContain("UDP port 5568");
-  expect(input.read).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText("Start listening"));
-  await screen.findByText("50%");
-  expect(screen.queryByRole("alert")).toBeNull();
-  fireEvent.click(screen.getByText("Stop"));
-  await screen.findByText("Offline");
-});
-
-it("shows stale levels while the following poll is pending and ignores late responses", async () => {
-  vi.useFakeTimers();
-  try {
-    const input = setup();
-    const frame = { universe: 1, ageMs: 2400, slots: [128] };
-    let resume!: () => void;
-    input.read.mockResolvedValueOnce([frame]).mockImplementationOnce(
-      () => new Promise(resolve => { resume = () => resolve([frame]); })
-    );
-    await act(async () => { fireEvent.click(screen.getByText("Start listening")); });
-    expect(screen.getByText("50%")).toBeTruthy();
-    await act(async () => { await vi.advanceTimersByTimeAsync(101); });
-    expect(screen.getByText("Stale")).toBeTruthy();
-    await act(async () => { fireEvent.click(screen.getByText("Stop")); });
-    await act(async () => { resume(); });
-    expect(screen.getByText("Missing")).toBeTruthy();
-    expect(input.read).toHaveBeenCalledTimes(2);
-  } finally {
-    vi.useRealTimers();
-  }
-});
+function menu(name: string) {
+  fireEvent.click(screen.getByRole("menuitem", { name }));
+}
 
 it("adds an imported fixture type and reviewed patch fixture into the session editor", async () => {
   const show: Show = {
@@ -105,6 +59,10 @@ it("adds an imported fixture type and reviewed patch fixture into the session ed
     stop: vi.fn().mockResolvedValue(undefined),
   };
   render(<Desk input={input} title="Test" chooseShow={async () => show}>{null}</Desk>);
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  menu("File");
+  menu("Import");
+  menu("MA2 XML / MVR / GDTF…");
   fireEvent.click(screen.getByRole("button", { name: /Choose MA2 XML/ }));
   await screen.findByText("Import preview");
   fireEvent.change(screen.getByLabelText("sACN universe for Stage wash"), { target: { value: "12" } });
@@ -125,10 +83,20 @@ it("keeps the PDF-centred workspace dominant and exposes keyboard-accessible men
   };
   const { container } = render(<Desk input={input} title="Venue" chooseShow={async () => null}>{null}</Desk>);
   expect(container.querySelector(".central-plan")).toBeTruthy();
-  expect(container.querySelector(".plan-empty")).toBeTruthy();
+  expect(container.querySelectorAll(".plot-field")).toHaveLength(1);
   const fileMenu = screen.getByRole("menuitem", { name: "File" });
   fireEvent.keyDown(fileMenu, { key: "Enter" });
-  expect(screen.getByRole("menuitem", { name: "Import PDF plan…" })).toBeTruthy();
+  menu("Import");
+  expect(screen.getByRole("menuitem", { name: "PDF plan…" })).toBe(document.activeElement);
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  expect(document.activeElement).toBe(fileMenu);
+  menu("View");
+  menu("Hide patch editor");
+  expect(screen.queryByRole("button", { name: "Add fixture" })).toBeNull();
+  menu("Edit");
+  menu("New fixture");
+  expect(screen.getByRole("button", { name: "Add fixture" })).toBeTruthy();
 });
 
 it("cancels a dirty project open and leaves the open command untouched", async () => {
@@ -171,8 +139,9 @@ it("cancels a dirty project open and leaves the open command untouched", async (
   render(<Desk input={input} title="Venue" projectCommands={projectCommands}>{null}</Desk>);
 
   fireEvent.click(screen.getByRole("menuitem", { name: "File" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Import PDF plan…" }));
-  await screen.findByText(/PDF staged locally/);
+  menu("Import");
+  menu("PDF plan…");
+  await screen.findByText(/PDF added to the plan/);
   fireEvent.click(screen.getByRole("button", { name: "Add fixture" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "File" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Open project…" }));

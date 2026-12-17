@@ -17,6 +17,9 @@ import {
   type PlotAssetSourceV1,
 } from "../domain/project";
 
+export function publishPlot(markers: { name: string; x: number; y: number; universe: number; address: number; footprint: number; channels: Partial<Record<import("../domain/fixtures").Attribute, number>> }[]) {
+  return invoke<void>("publish_plot_v1", { markers });
+}
 const commandEnvelopeSchema = z.discriminatedUnion("status", [
   z.strictObject({ status: z.literal("ok"), value: z.unknown() }),
   z.strictObject({ status: z.literal("cancelled") }),
