@@ -1,5 +1,6 @@
 export const maximumCanvasPixels = 16_000_000;
 export const maximumDeviceScale = 2;
+const maxEdge = 8192;
 
 export type PageRaster = {
   cssWidth: number;
@@ -30,6 +31,7 @@ export function pageRaster(
   const scale = Math.min(
     Math.max(1, devicePixelRatio),
     maximumDeviceScale,
+    maxEdge / Math.max(cssWidth, cssHeight),
     Math.sqrt(maximumCanvasPixels / (cssWidth * cssHeight)),
   );
   if (!Number.isFinite(scale) || scale <= 0) return null;
@@ -40,4 +42,30 @@ export function pageRaster(
     pixelHeight: Math.max(1, Math.floor(cssHeight * scale)),
     scale,
   };
+}
+
+type Size = { width: number; height: number };
+
+/** Visible crop in unzoomed page CSS units. The PDF transform maps directly to backing pixels. */
+export function viewportRaster(
+  page: Size, viewport: Size, zoom: number, pan: { x: number; y: number }, dpr: number,
+) {
+  if (![page.width, page.height, viewport.width, viewport.height, zoom, dpr]
+    .every(n => Number.isFinite(n) && n > 0) || !Number.isFinite(pan.x) || !Number.isFinite(pan.y)) return null;
+  const left = Math.max(0, -pan.x / zoom);
+  const top = Math.max(0, -pan.y / zoom);
+  const cssWidth = Math.min(page.width, (viewport.width - pan.x) / zoom) - left;
+  const cssHeight = Math.min(page.height, (viewport.height - pan.y) / zoom) - top;
+  if (cssWidth <= 0 || cssHeight <= 0) return null;
+  const scale = Math.min(
+    zoom * dpr,
+    maxEdge / Math.max(cssWidth, cssHeight),
+    Math.sqrt(maximumCanvasPixels / (cssWidth * cssHeight)),
+  );
+  const pixelWidth = Math.max(1, Math.floor(cssWidth * scale));
+  const pixelHeight = Math.max(1, Math.floor(cssHeight * scale));
+  const sx = pixelWidth / cssWidth;
+  const sy = pixelHeight / cssHeight;
+  const transform = [sx, 0, 0, sy, -left * sx, -top * sy];
+  return transform.every(Number.isFinite) ? { left, top, cssWidth, cssHeight, pixelWidth, pixelHeight, transform } : null;
 }

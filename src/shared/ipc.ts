@@ -57,7 +57,8 @@ export async function open_project_v1(): Promise<FileCommandResultV1<{ project: 
 
 export async function read_project_pdf_v1(input: { assetId: Id }): Promise<Uint8Array> {
   try {
-    const bytes = await invoke<Uint8Array>("read_project_pdf_v1", { input });
+    const response = await invoke<unknown>("read_project_pdf_v1", { input });
+    const bytes = response instanceof ArrayBuffer ? new Uint8Array(response) : response;
     if (!(bytes instanceof Uint8Array)) throw new TypeError("PDF asset response was not binary data");
     return bytes;
   } catch (error) {

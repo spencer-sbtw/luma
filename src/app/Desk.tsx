@@ -1,3 +1,8 @@
+import type { Preview } from "../domain/dmxlan";
+import { ImportPanel } from "../features/imports/ImportPanel";
+import { NodeEditor } from "../features/nodes/NodeEditor";
+import { usePlanNodes } from "../features/nodes/usePlanNodes";
+import { nodePlacement } from "../features/nodes/planNodes";
 import { SceneConsole } from '../features/scenes/SceneConsole';
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -18,7 +23,8 @@ import type { ProjectCommandsV1 } from "../shared/ipc";
 type DeskProps = {
   input: Input;
   title: string;
-  children: ReactNode;
+  children?: ReactNode;
+  chooseNodes?: () => Promise<Preview | null>;
   inventory?: ReactNode;
   releases?: ReactNode;
   chooseShow?: () => Promise<Show | null>;
@@ -45,7 +51,7 @@ function emptyProject(name: string): ProjectV1 {
   };
 }
 
-export function Desk({ input, title, children, inventory, releases, chooseShow, projectCommands = projectCommandsV1 }: DeskProps) {
+export function Desk({ input, title, children, chooseNodes, inventory, releases, chooseShow, projectCommands = projectCommandsV1 }: DeskProps) {
   const [fixtures, onChange] = useState<Fixture[]>([]);
   const [library, setLibrary] = useState<readonly Profile[]>(defaultProfiles);
   const [selectedId, onSelect] = useState<string | null>(null);
@@ -65,15 +71,29 @@ export function Desk({ input, title, children, inventory, releases, chooseShow, 
     dialog.current?.showModal();
   }
   function editPatch(create: boolean) {
-    if (create) onSelect(null);
+    if (create || selectedDevice) onSelect(null);
     setShowPatch(true);
     requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".patch-editor input")?.focus());
   }
   const dirty = JSON.stringify(project) !== baseline;
   const universes = [...new Set(fixtures.map(f => f.universe))].sort((a, b) => a - b);
   const monitor = useInput(input, universes.join(","));
-  const editor = { fixtures, selectedId, onSelect, onChange: changeFixtures };
+  const selectedDevice = project.devices.find(device => device.id === selectedId);
+  function selectMarker(id: string | null) {
+    onSelect(id);
+    if (id && project.devices.some(device => device.id === id)) {
+      setShowPatch(true);
+      const placement = project.placements.find(item => item.target.kind === "device" && item.target.id === id);
+      if (placement) setSelectedPageId(placement.pageId);
+    }
+  }
+  const editor = { fixtures, selectedId, onSelect: selectMarker, onChange: changeFixtures };
   const selectedPage = project.pages.find(page => page.id === selectedPageId) ?? project.pages[0] ?? null;
+
+  const nodes = usePlanNodes(project, setProject, selectedPage?.id, id => {
+    setShowPatch(true);
+    onSelect(id);
+  }, setProjectError);
 
   useEffect(() => {
     if (!("__TAURI_INTERNALS__" in window)) return;
@@ -210,7 +230,7 @@ export function Desk({ input, title, children, inventory, releases, chooseShow, 
   }
 
   async function openProject() {
-    if (dirty && !window.confirm("Discard unsaved project changes and open another project?")) return;
+    if ((dirty || nodes.drafts.size) && !window.confirm("Discard unsaved project changes and open another project?")) return;
     setProjectError("");
     setProjectMessage("");
     const result = await projectCommands.open_project_v1();
@@ -219,6 +239,7 @@ export function Desk({ input, title, children, inventory, releases, chooseShow, 
       setProjectError(result.error.message);
       return;
     }
+    nodes.reset();
     setProject(result.value.project);
     fromProject(result.value.project);
     setBaseline(JSON.stringify(result.value.project));
@@ -256,7 +277,11 @@ export function Desk({ input, title, children, inventory, releases, chooseShow, 
   async function importPdf() {
     setProjectError("");
     setProjectMessage("");
-    const result = await projectCommands.import_pdf_v1();
+    const result = await projectCommands.import_pdf_v1().catch(() => null);
+    if (!result) {
+      setProjectError("The desktop could not import this PDF. Check file access and try again.");
+      return;
+    }
     if (result.status === "cancelled") return;
     if (result.status === "error") {
       setProjectError(result.error.message);
@@ -267,6 +292,9 @@ export function Desk({ input, title, children, inventory, releases, chooseShow, 
       const placements = [...current.placements];
       if (firstPageId) {
         const placed = new Set(placements.map(item => `${item.target.kind}:${item.target.id}`));
+        for (const device of nodes.plotted) {
+          if (!placed.has(`device:${device.id}`)) placements.push(nodePlacement(device.id, device, firstPageId));
+        }
         const unplaced = current.fixtures.filter(fixture => !placed.has(`fixture:${fixture.id}`));
         for (const [index, fixture] of unplaced.entries()) {
           const position = fixtures.find(item => item.id === fixture.id) ?? nextPosition(fixtures.slice(0, index));
@@ -300,8 +328,9 @@ export function Desk({ input, title, children, inventory, releases, chooseShow, 
         ...next.filter(item => item.pageId === selectedPage.id),
       ],
     }));
+    const positions = new Map(next.filter(p => p.target.kind === "fixture").map(p => [p.target.id, p]));
     onChange(fixtures.map(fixture => {
-      const placement = next.find(item => item.target.kind === "fixture" && item.target.id === fixture.id);
+      const placement = positions.get(fixture.id);
       return placement ? { ...fixture, x: Math.round(placement.x * 100), y: Math.round(placement.y * 100) } : fixture;
     }));
   }
@@ -353,6 +382,8 @@ export function Desk({ input, title, children, inventory, releases, chooseShow, 
             { label: "Export project copy…", run: exportProject },
           ] },
           { label: "Edit", items: [
+            { label: "New node", run: nodes.create },
+            ...(project.devices.length ? [{ label: "Edit nodes", run: () => selectMarker(project.devices[0]!.id) }] : []),
             { label: "New fixture", run: () => editPatch(true) },
             { label: "Edit patch", run: () => editPatch(false) },
           ] },
@@ -376,6 +407,9 @@ export function Desk({ input, title, children, inventory, releases, chooseShow, 
         <span role="status" className="receiver" title="Receive only · 0.0.0.0:5568">sACN {monitor.phase}</span>
       </header>
       <main className="desk">
+        {nodes.drafts.size > 0 && <p role="status">Unapplied node edits are excluded from saves.{" "}
+          <button className="scene-open" onClick={() => selectMarker([...nodes.drafts.keys()][0]!)}>Review edits</button>
+        </p>}
         {monitor.error && <p role="alert">{monitor.error}</p>}
         {projectError && <p role="alert">{projectError}</p>}
         {projectMessage && <p role="status">{projectMessage}</p>}
@@ -390,18 +424,25 @@ export function Desk({ input, title, children, inventory, releases, chooseShow, 
                 assets={projectAssetSourceV1}
                 labels={[
                   ...project.fixtures.map(item => ({ target: { kind: "fixture" as const, id: item.id }, label: item.name })),
-                  ...project.devices.map(item => ({ target: { kind: "device" as const, id: item.id }, label: item.name })),
+                  ...nodes.plotted.map(item => ({ target: { kind: "device" as const, id: item.id }, label: item.name, detail: item.detail })),
                 ]}
                 onPlacementsChanged={changePagePlacements}
-                onPageChange={page => setSelectedPageId(page.id)}
+                onPageChange={page => { onSelect(null); setSelectedPageId(page.id); }}
                 onPlaceTarget={hasUnplaced ? placeTarget : undefined}
               />
             ) : (
-              <FixturePlot {...editor} frames={monitor.frames} library={library} />
+              <FixturePlot devices={nodes.plotted} onMoveDevices={nodes.move} {...editor} onChange={onChange} frames={monitor.frames} library={library} />
             )}
           </div>
           <aside hidden={!showPatch} id="patch-editor" className="side-editor" aria-label="Patch editor">
-            <PatchEditor key={project.id} {...editor} onChange={changeFixtures} library={library} />
+            {selectedDevice && <NodeEditor device={selectedDevice} devices={project.devices}
+              draft={nodes.drafts.get(selectedDevice.id)} onDraft={value => nodes.changeDraft(selectedDevice.id, value)}
+              ip={nodes.sources.find(node => node.id === selectedId)?.ip}
+              onApply={nodes.apply} onNew={nodes.create} onSelect={selectMarker}
+              onRemove={() => nodes.remove(new Set([selectedDevice.id]))} />}
+            <div hidden={!!selectedDevice}>
+              <PatchEditor key={project.id} {...editor} library={library} />
+            </div>
           </aside>
         </div>
         <dialog ref={dialog} aria-label={panel} className="workflow">
@@ -412,7 +453,11 @@ export function Desk({ input, title, children, inventory, releases, chooseShow, 
           <div hidden={panel !== "Show import"}>
             {chooseShow && <ShowImportPanel choose={chooseShow} onImport={addShow} />}
           </div>
-          <div hidden={panel !== "Offline nodes"}>{children}</div>
+          <div hidden={panel !== "Offline nodes"}>
+            {chooseNodes && <ImportPanel key={nodes.revision} choose={chooseNodes}
+              projectInventory={nodes.sources} commit={nodes.updateInventory} />}
+            {children}
+          </div>
           <div hidden={panel !== "Simulated nodes"}>{inventory}</div>
           <div hidden={panel !== "Release notes"}>{releases}</div>
         </dialog>

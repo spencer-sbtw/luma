@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { staleMs } from "../../domain/frames";
+import { useState } from "react";
 import { FixturePlot } from "./FixturePlot";
 
 afterEach(cleanup);
@@ -56,4 +57,88 @@ it("preserves the grab offset across different plot sizes", () => {
     expect(onChange).toHaveBeenLastCalledWith([{ ...fixture, x: 75, y: 55 }]);
     fireEvent.lostPointerCapture(marker);
   }
+});
+
+it("selects and moves a labelled node independently of the fixture patch", () => {
+  const onSelect = vi.fn();
+  const onMoveDevices = vi.fn();
+  const onChange = vi.fn();
+  render(<FixturePlot devices={[{ id: "node", name: "Truss", detail: "Port A", x: 45, y: 99 }]}
+    selectedId="node" fixtures={[]} frames={[]} onSelect={onSelect} onChange={onChange} onMoveDevices={onMoveDevices} />);
+  const dot = screen.getByRole("button", { name: "Truss, Port A" });
+  expect(dot.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.keyDown(dot, { key: "ArrowDown" });
+  expect(onSelect).toHaveBeenCalledWith("node");
+  expect(onMoveDevices).toHaveBeenCalledWith({ node: { x: 45, y: 100 } });
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+function MixedPlan() {
+  const [fixtures, update] = useState([{ ...fixture, x: 20 }, { ...fixture, id: "back", name: "Back", x: 80, y: 60 }]);
+  const [node, move] = useState({ id: "node", name: "Rack", x: 45, y: 55 });
+  const [selectedId, select] = useState<string | null>(null);
+  return <FixturePlot fixtures={fixtures} devices={[node]} frames={[]} selectedId={selectedId}
+    onSelect={select} onChange={update} onMoveDevices={updates => move({ ...node, ...updates.node! })} />;
+}
+
+it("selects a mixed group and preserves spacing during drag, alignment and distribution", () => {
+  render(<MixedPlan />);
+  const front = screen.getByRole("button", { name: /Front wash/ });
+  const back = screen.getByRole("button", { name: /Back,/ });
+  const rack = screen.getByRole("button", { name: "Rack" });
+  fireEvent.click(front);
+  fireEvent.click(rack, { shiftKey: true });
+  fireEvent.click(back, { ctrlKey: true });
+  expect(screen.getByText("Arrange 3 selected")).toBeTruthy();
+  front.setPointerCapture = vi.fn();
+  vi.spyOn(front.parentElement!, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 500, 500));
+  fireEvent.pointerDown(front, { pointerId: 1, button: 0, isPrimary: true, clientX: 100, clientY: 150 });
+  fireEvent.pointerMove(front, { pointerId: 1, clientX: 150, clientY: 150 });
+  fireEvent.pointerUp(front, { pointerId: 1 });
+  expect([front, rack, back].map(el => el.style.left)).toEqual(["30%", "55%", "90%"]);
+  fireEvent.contextMenu(rack);
+  fireEvent.keyDown(screen.getByText("Align top"), { key: "Escape" });
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(screen.getByText("Arrange 3 selected")).toBeTruthy();
+  fireEvent.contextMenu(rack);
+  fireEvent.click(screen.getByText("Spread evenly horizontally"));
+  expect(rack.style.left).toBe("60%");
+  fireEvent.keyDown(back, { shiftKey: true, key: "F10" });
+  fireEvent.click(screen.getByText("Align top"));
+  expect([front, rack, back].map(el => el.style.top)).toEqual(["30%", "30%", "30%"]);
+  fireEvent.keyDown(back, { key: "Escape" });
+  expect(screen.queryByText("Arrange 3 selected")).toBeNull();
+});
+
+it("box-selects only the enclosed markers, then supports select all", () => {
+  const { container } = render(<MixedPlan />);
+  const plane = container.querySelector<HTMLDivElement>(".plot-plane")!;
+  const field = plane.parentElement!;
+  field.setPointerCapture = vi.fn();
+  vi.spyOn(plane, "getBoundingClientRect").mockReturnValue(new DOMRect(50, 20, 500, 500));
+  fireEvent.pointerDown(field, { button: 0, isPrimary: true, pointerId: 8, clientX: 50, clientY: 20 });
+  fireEvent.pointerMove(field, { pointerId: 8, clientX: 310, clientY: 400 });
+  fireEvent.pointerUp(field, { pointerId: 8 });
+  expect(screen.getByText("Arrange 2 selected")).toBeTruthy();
+  fireEvent.keyDown(field, { key: "a", metaKey: true });
+  expect(screen.getByText("Arrange 3 selected")).toBeTruthy();
+});
+
+it("does not restore a former group when the inspector returns to its last item", () => {
+  const props = { fixtures: [fixture], devices: [{ id: "node", name: "Rack", x: 10, y: 20 }],
+    onMoveDevices: vi.fn(), frames: [], onChange: vi.fn(), onSelect: vi.fn() };
+  function Host() {
+    const [active, select] = useState<string | null>(fixture.id);
+    return <>
+      <button onClick={() => select(null)}>Deselect</button>
+      <button onClick={() => select("node")}>Inspect rack</button>
+      <FixturePlot {...props} selectedId={active} onSelect={select} />
+    </>;
+  }
+  render(<Host />);
+  fireEvent.click(screen.getByText("Rack"), { shiftKey: true });
+  expect(screen.getByText("Arrange 2 selected")).toBeTruthy();
+  fireEvent.click(screen.getByText("Deselect"));
+  fireEvent.click(screen.getByText("Inspect rack"));
+  expect(screen.queryByText("Arrange 2 selected")).toBeNull();
 });

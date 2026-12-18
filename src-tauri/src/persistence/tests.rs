@@ -223,3 +223,23 @@ fn interrupted_replacement_restores_the_previous_project_file() {
     assert_eq!(fs::read(&destination).unwrap(), b"known-good");
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn imports_compact_page_tree_with_count_before_type_from_disk() {
+    let dir = temp_dir("compact");
+    let pdf = dir.join("plan &#x7c; 1.pdf");
+    let bytes = b"%PDF-1.6\r1 0 obj<</Pages 2 0 R/Type/Catalog>>endobj\r2 0 obj<</Count 1/Kids[3 0 R]/Type/Pages>>endobj\r3 0 obj<</Parent 2 0 R/MediaBox[0 0 720 480]/Type/Page>>endobj\r%%EOF\r";
+    fs::write(&pdf, bytes).unwrap();
+    let source = ProjectStore::default();
+    let (asset, pages) = import_pdf_from_path(&pdf, &source).unwrap();
+    assert_eq!(pages.len(), 1);
+    let mut project = empty_project();
+    project.pdf_assets.push(asset.clone());
+    project.pages = pages;
+    let path = dir.join("show.luma");
+    source.save_to(&path, &project, true).unwrap();
+    let reopened = ProjectStore::default();
+    assert_eq!(reopened.open(&path).unwrap(), project);
+    assert_eq!(reopened.read_pdf(&asset.id).unwrap(), bytes);
+    fs::remove_dir_all(dir).unwrap();
+}

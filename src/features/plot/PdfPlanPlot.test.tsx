@@ -5,6 +5,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PdfPlanPlot } from "./PdfPlanPlot";
 import type { PlanPageV1, PlacementV1 } from "./pdfPlanTypes";
 
+it("aligns a PDF mixed selection without changing metadata or an unselected marker", async () => {
+  const node = { ...placement, target: { kind: "device" as const, id: "rack" }, x: 0.75, y: 0.3 };
+  const other = { ...node, target: { ...node.target, id: "other" } };
+  const changed = vi.fn();
+  render(<PdfPlanPlot page={pageOne} placements={[placement, node, other]} onPlacementsChanged={changed}
+    labels={[{ target: placement.target, label: "Wash" }, { target: node.target, label: "Rack" }]}
+    assets={{ readPdf: async () => new Uint8Array([37, 80, 68, 70]) }} />);
+  const wash = await screen.findByRole("button", { name: "Wash" });
+  const rack = screen.getByRole("button", { name: "Rack" });
+  fireEvent.click(wash);
+  fireEvent.click(rack, { metaKey: true });
+  fireEvent.contextMenu(wash);
+  expect(screen.getByText("Spread evenly vertically")).toHaveProperty("disabled", true);
+  fireEvent.click(screen.getByText("Align right"));
+  expect(changed).toHaveBeenCalledWith([{ ...placement, x: 0.75 }, node, other]);
+});
 const pdf = vi.hoisted(() => ({
   getDocument: vi.fn(),
   workerOptions: { workerSrc: "" },
@@ -120,4 +136,19 @@ describe("PDF plan plot", () => {
     await waitFor(() => expect(pdf.getDocument).toHaveBeenCalledTimes(2));
     expect(screen.getByText("Page 2 of 2")).toBeTruthy();
   });
+});
+
+it("renders without a frame callback and moves selected node dots on the PDF", async () => {
+  vi.stubGlobal("requestAnimationFrame", vi.fn());
+  const onSelect = vi.fn();
+  const changed = vi.fn();
+  const node = { ...placement, target: { kind: "device" as const, id: "truss" } };
+  render(<PdfPlanPlot page={pageOne} placements={[node]} selectedId="truss" onSelect={onSelect}
+    assets={{ readPdf: async () => new Uint8Array([37, 80, 68, 70]) }}
+    labels={[{ target: node.target, label: "Truss", detail: "Port A" }]} onPlacementsChanged={changed} />);
+  const dot = await screen.findByRole("button", { name: "Truss, Port A" });
+  expect(dot.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.keyDown(dot, { key: "ArrowRight" });
+  expect(onSelect).toHaveBeenCalledWith("truss");
+  expect(changed).toHaveBeenCalledWith([{ ...node, x: 0.252 }]);
 });

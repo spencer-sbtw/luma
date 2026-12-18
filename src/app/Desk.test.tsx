@@ -4,6 +4,41 @@ import { afterEach, expect, it, vi } from "vitest";
 import { Desk } from "./Desk";
 import type { Show } from "../domain/show";
 
+it("moves and configures a reviewed node and undoes its import without deleting manual nodes", async () => {
+  const input = { start: vi.fn().mockResolvedValue(undefined), read: vi.fn().mockResolvedValue([]), stop: vi.fn().mockResolvedValue(undefined) };
+  const chooseNodes = async () => ({ warnings: [], nodes: [{
+    name: "Stage rack", model: "Test", label: "", ip: "192.0.2.1", issues: [], position: null,
+    ports: [{ number: 1, direction: "Output", mode: "Single", protocol: "sACN", universe: "7", rdm: "" }],
+  }] });
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  HTMLDialogElement.prototype.close = function () { this.open = false; };
+  render(<Desk input={input} title="Test" chooseNodes={chooseNodes} />);
+  menu("Edit");
+  menu("New node");
+  menu("File");
+  menu("Import");
+  menu("dmXLAN…");
+  fireEvent.click(screen.getByText("Choose dmXLAN file"));
+  fireEvent.click(await screen.findByText("Select all eligible"));
+  fireEvent.click(screen.getByText("Add selected (1)"));
+  fireEvent.click(screen.getByText("Close"));
+  const dot = screen.getByRole("button", { name: /Stage rack, 192/ });
+  const x = parseFloat(dot.style.left);
+  fireEvent.keyDown(dot, { key: "ArrowRight" });
+  expect(parseFloat(dot.style.left)).toBeCloseTo(x + 1);
+  fireEvent.change(screen.getByLabelText("Node name"), { target: { value: "Upstage rack" } });
+  fireEvent.click(screen.getByRole("button", { name: "Node 1" }));
+  fireEvent.click(dot);
+  expect(screen.getByLabelText("Node name")).toHaveProperty("value", "Upstage rack");
+  fireEvent.click(screen.getByRole("button", { name: "Apply changes" }));
+  expect(screen.getByRole("button", { name: /Upstage rack, 192/ })).toBe(dot);
+  menu("View");
+  menu("Offline nodes");
+  fireEvent.click(screen.getByText("Undo last import"));
+  fireEvent.click(screen.getByText("Close"));
+  expect(screen.queryByRole("button", { name: /Upstage rack/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "Node 1" })).toBeTruthy();
+});
 vi.mock("pdfjs-dist", () => ({
   GlobalWorkerOptions: { workerSrc: "" },
   getDocument: vi.fn(() => ({

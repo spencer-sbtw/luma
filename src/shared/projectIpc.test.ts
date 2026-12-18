@@ -59,6 +59,12 @@ describe("ProjectCommandsV1 IPC", () => {
     ]);
   });
 
+  it("accepts the native WebView ArrayBuffer response for a PDF", async () => {
+    const data = new Uint8Array([37, 80, 68, 70]);
+    invoke.mockResolvedValueOnce(data.buffer);
+    await expect(read_project_pdf_v1({ assetId: project.id })).resolves.toEqual(data);
+  });
+
   it("decodes the typed asset-read rejection", async () => {
     const failure = { code: "ASSET_UNAVAILABLE", message: "PDF asset is unavailable." };
     invoke.mockRejectedValueOnce(failure);

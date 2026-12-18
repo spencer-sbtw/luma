@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Zoomed PDF plans now redraw the visible area from the source document at display resolution after panning or zooming.
+- Select nodes and fixtures together on the grid or PDF, move or nudge them as a group, and use Arrange or right-click for alignment and even spacing.
+
+- Added selectable node dots on the grid and PDF plan, with draggable placement and an offline node inspector for names, models, port directions and logical sACN or Art-Net bindings. Reviewed dmXLAN imports populate the plan.
+- Fixed native PDF binary responses, a canvas mounting race and Import submenu focus in WebView2.
+
 - Added a session scene recorder for up to 512 consecutive sACN universes, with timed recall, pause, start offset, looping and desktop-armed unicast or multicast playback at priority 0–200.
 - Added a token-protected local web console and v1 API for scene control and read-only fixture monitoring.
 

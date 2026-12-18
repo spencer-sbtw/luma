@@ -1,3 +1,5 @@
+import { DeviceDot, type PlotDevice } from "./DeviceDot";
+import { usePlotSelection } from "./usePlotSelection";
 import { useRef } from "react";
 import type { Fixture } from "../../domain/fixtures";
 import type { OfflineNode } from "../../domain/offlineNodes";
@@ -5,86 +7,70 @@ import { fixtureMarkers, FixtureLight, FixtureDetails, type LivePlot } from "./F
 import "./plot.css";
 
 type Props = LivePlot & {
+  devices?: readonly PlotDevice[];
+  onMoveDevices?: (updates: Record<string, { x: number; y: number }>) => void;
   readOnly?: boolean;
   nodes?: readonly OfflineNode[];
   onChange: (fixtures: Fixture[]) => void;
 };
 
-const arrows = new Map<string, [number, number]>([
-  ["ArrowUp", [0, -1]], ["ArrowDown", [0, 1]],
-  ["ArrowLeft", [-1, 0]], ["ArrowRight", [1, 0]],
-]);
-
-function constrain(percent: number) {
-  return Math.max(5, Math.min(95, Math.round(percent)));
-}
-
-export function FixturePlot({ readOnly, fixtures, frames, selectedId, onSelect, onChange, library, nodes = [] }: Props) {
+export function FixturePlot({ readOnly, fixtures, frames, selectedId, onSelect, onChange, library, nodes = [], devices = [], onMoveDevices }: Props) {
   const plane = useRef<HTMLDivElement>(null);
-  const drag = useRef<{
-    pointer: number;
-    clientX: number;
-    clientY: number;
-    x: number;
-    y: number;
-  } | null>(null);
-
-  function move(target: Fixture, x: number, y: number) {
-    onChange(fixtures.map(fixture => fixture.id === target.id
-      ? { ...fixture, x: constrain(x), y: constrain(y) }
-      : fixture));
-  }
-
   const markers = fixtureMarkers(fixtures, frames, library);
+  const items = [
+    ...markers.map(marker => ({ target: marker.fixture, marker, label: marker.label })),
+    ...devices.map(target => ({ target, marker: null, label: [target.name, target.detail].filter(Boolean).join(", ") })),
+  ];
+  const selection = usePlotSelection({
+    surface: plane, active: selectedId, select: onSelect, step: 0.01, readOnly,
+    items: items.filter(item => item.marker || onMoveDevices).map(({ target }) => ({
+      id: target.id, x: target.x / 100, y: target.y / 100,
+    })),
+    commit(points) {
+      const moved = new Map(points.map(point => [point.id, point]));
+      const percent = (value: number) => Math.round(value * 1000000) / 10000;
+      const position = (value: number) => points.length === 1
+        ? Math.min(95, Math.max(5, percent(value))) : percent(value);
+      if (fixtures.some(f => moved.has(f.id))) {
+        onChange(fixtures.map(f => {
+          const point = moved.get(f.id);
+          return point ? { ...f, x: position(point.x), y: position(point.y) } : f;
+        }));
+      }
+      const updates: Record<string, { x: number; y: number }> = {};
+      for (const node of devices) {
+        const point = moved.get(node.id);
+        if (point) updates[node.id] = { x: percent(point.x), y: percent(point.y) };
+      }
+      if (Object.keys(updates).length) onMoveDevices?.(updates);
+    },
+  });
   const selected = markers.find(marker => marker.fixture.id === selectedId);
 
   return (
     <section className="fixture-plot" aria-label="Venue plan">
-      <h2>Venue plan <span>{markers.length}</span></h2>
+      <h2>Venue plan <span>{items.length}</span></h2>
       {nodes.length > 0 && <NodeSummary nodes={nodes} />}
-      <p>{readOnly ? "Read-only fixture positions · Select a marker to inspect levels." : markers.length ? "Drag a marker or focus it and use the arrow keys to move it."
+      <p>{readOnly ? "Read-only fixture positions · Select a marker to inspect levels." : items.length ? "Drag a box or Shift-click to select. Right-click to arrange."
         : "Add fixtures in the patch editor or choose File > Import to load a PDF plan."}</p>
-      <div className="plot-field">
+      {devices.length > 0 && <p>Grid positions last for this session. Add a PDF to save positions with the project.</p>}
+      <div className="plot-field" {...selection.field}>
+        {selection.controls}
         <div className="plot-plane" ref={plane}>
-          {markers.map(marker => {
-            const { fixture } = marker;
+          {selection.box}
+          {items.map(({ target, marker, label }) => {
+            const locked = readOnly || (!marker && !onMoveDevices);
             return (
               <button
-                key={fixture.id}
+                key={target.id}
                 type="button"
-                className="plot-marker"
-                aria-pressed={fixture.id === selectedId}
-                aria-label={marker.label}
-                style={{ left: `${fixture.x}%`, top: `${fixture.y}%` }}
-                onClick={() => onSelect(fixture.id)}
-                onKeyDown={event => {
-                  if (readOnly) return;
-                  const delta = arrows.get(event.key);
-                  if (!delta) return;
-                  event.preventDefault();
-                  onSelect(fixture.id);
-                  move(fixture, fixture.x + delta[0], fixture.y + delta[1]);
-                }}
-                onPointerDown={event => {
-                  if (readOnly || event.button !== 0 || !event.isPrimary) return;
-                  event.currentTarget.setPointerCapture(event.pointerId);
-                  drag.current = {
-                    pointer: event.pointerId, clientX: event.clientX, clientY: event.clientY,
-                    x: fixture.x, y: fixture.y,
-                  };
-                }}
-                onLostPointerCapture={() => { drag.current = null; }}
-                onPointerMove={event => {
-                  const anchor = drag.current;
-                  if (anchor?.pointer !== event.pointerId || !plane.current) return;
-                  const { width, height } = plane.current.getBoundingClientRect();
-                  if (!width || !height) return;
-                  const x = anchor.x + 100 * (event.clientX - anchor.clientX) / width;
-                  const y = anchor.y + 100 * (event.clientY - anchor.clientY) / height;
-                  if (constrain(x) !== fixture.x || constrain(y) !== fixture.y) move(fixture, x, y);
-                }}
+                className={marker ? "plot-marker" : "plot-marker device"}
+                {...selection.marker(target.id, locked)}
+                aria-label={label}
+                title={label}
+                style={{ left: `${target.x}%`, top: `${target.y}%` }}
               >
-                <FixtureLight marker={marker} />
+                {marker ? <FixtureLight marker={marker} /> : <DeviceDot name={target.name} detail={"detail" in target ? target.detail : undefined} />}
               </button>
             );
           })}

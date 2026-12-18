@@ -8,10 +8,13 @@ import "./imports.css";
 type Props = {
   choose: () => Promise<Preview | null>;
   onInventoryChange?: (nodes: OfflineNode[]) => void;
+  projectInventory?: OfflineNode[];
+  commit?: (nodes: OfflineNode[]) => string | undefined;
 };
 
-export function ImportPanel({ choose, onInventoryChange }: Props) {
-  const [inventory, setInventory] = useState<OfflineNode[]>([]);
+export function ImportPanel({ choose, onInventoryChange, projectInventory, commit }: Props) {
+  const [local, setInventory] = useState<OfflineNode[]>([]);
+  const inventory = projectInventory ?? local;
   const [previous, setPrevious] = useState<OfflineNode[] | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [busy, setBusy] = useState(false);
@@ -46,6 +49,8 @@ export function ImportPanel({ choose, onInventoryChange }: Props) {
       setError(cause instanceof NodeImportError ? cause.message : "No nodes added. Retry the selection or reopen the file.");
       return;
     }
+    const problem = commit?.(updated);
+    if (problem) { setError(problem); return; }
     setPrevious(inventory);
     setInventory(updated);
     setPreview(null);
@@ -57,7 +62,7 @@ export function ImportPanel({ choose, onInventoryChange }: Props) {
   return (
     <section className="node-import" aria-label="Offline nodes">
       <h2>Offline nodes <span>{inventory.length}</span></h2>
-      <p>Import a UTF-8 dmXLAN XML 4.0 .dxl file up to 2 MiB for this session only.
+      <p>Import a UTF-8 dmXLAN XML 4.0 .dxl file up to 2 MiB. Node settings are added to the project. Source details and IP addresses last for this session.
         No settings are sent to hardware.</p>
       {preview ? (
         <Review preview={preview} inventory={inventory} add={add}
@@ -66,8 +71,10 @@ export function ImportPanel({ choose, onInventoryChange }: Props) {
         <div className="import-actions">
           <button type="button" disabled={busy} onClick={open}>Choose dmXLAN file</button>
           {previous && <button type="button" className="secondary" disabled={busy} onClick={() => {
-            setInventory(previous);
-            onInventoryChange?.(previous);
+            const restored = inventory.filter(n => previous.some(item => item.id === n.id));
+            commit?.(restored);
+            setInventory(restored);
+            onInventoryChange?.(restored);
             setPrevious(null);
             setError("");
             setMessage("Last import undone.");

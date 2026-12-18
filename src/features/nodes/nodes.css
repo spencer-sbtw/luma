@@ -1,0 +1,25 @@
+.node-editor p {
+  margin: 0;
+  font-size: 0.83rem;
+}
+.node-editor fieldset {
+  display: grid;
+  gap: 0.6rem;
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  padding: 0.65rem;
+}
+.node-editor legend {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+.node-editor .patch-address {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr));
+  gap: 0.45rem;
+}
+.node-editor fieldset button {
+  justify-self: start;
+}

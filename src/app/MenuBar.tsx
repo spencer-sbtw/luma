@@ -10,6 +10,10 @@ export function MenuBar({ groups, imports }: { groups: Group[]; imports: Action[
   const popup = useRef<HTMLDivElement>(null);
 
   function show(index: number | null, sub = false) {
+    // Move focus off the item before replacing its menu in the WebView.
+    if (index !== null && nested !== sub) {
+      bar.current?.querySelectorAll<HTMLButtonElement>(".menu-trigger")[index]?.focus();
+    }
     setNested(sub);
     setOpen(index);
   }
@@ -53,7 +57,10 @@ export function MenuBar({ groups, imports }: { groups: Group[]; imports: Action[
   }
 
   return <nav ref={bar} role="menubar" aria-label="Application menu" className="application-menu"
-    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) show(null); }}>
+    onBlur={event => {
+      // WebView2 sends a null relatedTarget as a submenu replaces its trigger.
+      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) show(null);
+    }}>
     {groups.map((group, index) => <div key={group.label} className="menu-root" role="none"
       onKeyDown={event => keys(event, index)}>
       <button className="menu-trigger" role="menuitem" aria-haspopup="menu" aria-expanded={open === index}

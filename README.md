@@ -16,11 +16,25 @@ The first active source per universe supplies the display. There is no priority 
 
 **Compare versions offline** accepts a pasted notice such as `{"version":"0.1.0","notes":"Example only"}`. It compares stable version numbers locally and displays plain text. Treat results as unverified. There is no remote feed, installer or LAN web server. See the [backlog](docs/engineering/BACKLOG.md).
 
-## Import dmXLAN nodes
+## Select and arrange items
 
-Under **Offline nodes**, choose **Choose dmXLAN file** and select a UTF-8 XML `.dxl` project with file version 4.0 (up to 2 MiB). Review the name, address, model, label, source coordinates and primary port bindings. Expand each node to see raw values and unsupported details. Select eligible entries, then **Add selected**. **Undo last import** restores the previous inventory.
+On the desktop venue plan, Shift-click, Ctrl-click or Command-click markers to add or remove them from a selection. Drag a box on the blank grid or Shift-drag on a PDF. Ctrl-drag or Command-drag adds a box to the selection. Dragging the PDF normally pans it. Scroll to zoom. The visible region sharpens after movement stops, using the original PDF data.
 
-Imports last for this session only. They never send settings to equipment or change the fixture patch. Duplicate names or addresses block additions. Check renamed or readdressed devices manually. See [format support and limitations](docs/engineering/adr/0004-dmxlan-import.md).
+Drag a selected node or fixture to move the whole selection. Use the arrow keys to nudge it or Shift with an arrow for a larger step. With focus in the plan, Ctrl+A or Command+A selects the current page and Escape clears the selection.
+
+Right-click a selected marker or use **Arrange**. Align left, right, top, bottom or center by the marker anchors. Spread three or more horizontally or vertically to space their centers evenly between the two outermost items. Shift+F10 opens the menu from a selected marker. Escape closes the menu without changing the selection.
+
+## Plot and configure nodes
+
+Use **Edit → New node** or import a reviewed dmXLAN selection. Select a labelled dot on the grid or PDF to open the node patch. Drag it or use the arrow keys to move it. Use **Edit → Edit nodes** to reach the node selector. Set the name, model, port direction and logical output binding, then **Apply changes**. Unapplied drafts remain available while switching markers. The desktop never writes these settings to hardware.
+
+Node settings are stored in the project. Grid positions are temporary until you add a PDF. **File → Import → PDF plan** places existing grid markers on the first imported page, preserving their relative positions. Save the project to retain PDF placements.
+
+### Import dmXLAN nodes
+
+Under **File → Import → dmXLAN**, choose **Choose dmXLAN file** and select a UTF-8 XML `.dxl` project with file version 4.0 (up to 2 MiB). Review the name, address, model, label, source coordinates and primary port bindings. Expand each node to see raw values and unsupported details. Select eligible entries, then **Add selected**. **Undo last import** restores the previous inventory.
+
+Source details and imported IP addresses last for the session. Relative source coordinates are fitted to the plan, with automatic placement for missing or coincident positions. Supported sACN outputs become logical project bindings. Unverified Art-Net IDs stay unresolved. Duplicate names or addresses block additions. Check renamed or readdressed devices manually. See [format support and limitations](docs/engineering/adr/0004-dmxlan-import.md).
 
 ## Local development
 

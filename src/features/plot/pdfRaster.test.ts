@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { maximumCanvasPixels, pageRaster } from "./pdfRaster";
+import { maximumCanvasPixels, pageRaster, viewportRaster } from "./pdfRaster";
 
 describe("bounded PDF page rendering", () => {
   it("fits portrait and rotated landscape pages in responsive viewports", () => {
@@ -27,4 +27,21 @@ describe("bounded PDF page rendering", () => {
     expect(pageRaster(Number.POSITIVE_INFINITY, 100, 800, 600)).toBeNull();
     expect(pageRaster(100, 100, 800, 600, 0)).toBeNull();
   });
+});
+
+it("rasterizes a panned 400% view at device resolution without expanding the entire page", () => {
+  const crop = viewportRaster({ width: 1000, height: 800 }, { width: 800, height: 600 }, 4, { x: -400, y: -800 }, 2);
+  expect(crop).toMatchObject({
+    left: 100, top: 200, cssWidth: 200, cssHeight: 150, pixelWidth: 1600, pixelHeight: 1200,
+    transform: [8, 0, 0, 8, -800, -1600],
+  });
+});
+
+it("clips the detail layer at page edges and caps the pixel budget", () => {
+  const page = { width: 5000, height: 4000 };
+  expect(viewportRaster(page, page, 4, { x: 6000, y: 0 }, 2)).toBeNull();
+  const crop = viewportRaster(page, page, 4, { x: 1000, y: 800 }, 8)!;
+  expect(crop.pixelWidth * crop.pixelHeight).toBeLessThanOrEqual(maximumCanvasPixels);
+  expect(crop.cssWidth).toBe(1000);
+  expect(crop.cssHeight).toBe(800);
 });
