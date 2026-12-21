@@ -7,13 +7,6 @@ use std::time::{Duration, Instant};
 pub(super) const LOSS: Duration = Duration::from_millis(2500);
 const MAX_SOURCES: usize = 8;
 
-struct Recorded {
-    cid: [u8; 16],
-    seen: Instant,
-    sequence: u8,
-    slots: Vec<u8>,
-}
-
 struct Source {
     first: Instant,
     seen: Instant,
@@ -24,10 +17,8 @@ struct Source {
     slots: Vec<u8>,
 }
 
-// Recording intentionally keeps its existing first-active-source rule.
 #[derive(Default)]
 struct Universe {
-    record: Option<Recorded>,
     observed: BTreeMap<[u8; 16], Source>,
 }
 
@@ -54,25 +45,6 @@ fn late(sequence: u8, last: u8) -> bool {
 }
 
 impl Universe {
-    fn record(&mut self, data: &packet::Data<'_>, now: Instant) {
-        if let Some(frame) = &self.record {
-            if now.duration_since(frame.seen) < LOSS
-                && (frame.cid != data.cid || late(data.sequence, frame.sequence))
-            {
-                return;
-            }
-            if data.terminated && frame.cid != data.cid {
-                return;
-            }
-        }
-        self.record = (!data.terminated).then(|| Recorded {
-            cid: data.cid,
-            sequence: data.sequence,
-            seen: now,
-            slots: data.slots.to_vec(),
-        });
-    }
-
     fn observe(&mut self, data: &packet::Data<'_>, now: Instant, ip: Option<IpAddr>) {
         self.observed
             .retain(|_, source| now.duration_since(source.seen) < LOSS);
@@ -162,7 +134,6 @@ impl Streams {
         let Some(universe) = self.0.get_mut(&data.universe) else {
             return;
         };
-        universe.record(&data, now);
         universe.observe(&data, now, ip);
     }
 
@@ -170,8 +141,9 @@ impl Streams {
         self.0
             .range(range)
             .filter_map(|(&u, state)| {
-                let frame = state.record.as_ref()?;
-                (now.duration_since(frame.seen) < LOSS).then(|| (u, frame.slots.clone()))
+                state
+                    .automatic(now)
+                    .map(|(_, source)| (u, source.slots.clone()))
             })
             .collect()
     }

@@ -132,7 +132,7 @@ fn per_universe_source_lock_expires_and_termination_clears() {
     let stale = streams.samples(now + LOSS);
     assert_eq!(stale[0].slots, [0]);
     assert_eq!(stale[0].age_ms, 1);
-    assert!(streams.snapshot(1..2, now + LOSS).is_empty());
+    assert_eq!(streams.snapshot(1..2, now + LOSS), [(1, vec![0])]);
     streams.receive(&other, now + LOSS);
     assert_eq!(streams.samples(now + LOSS)[0].slots, [0]);
     other[111] = 2;
@@ -144,7 +144,7 @@ fn per_universe_source_lock_expires_and_termination_clears() {
 }
 
 #[test]
-fn highest_priority_wins_monitor_while_recording_stays_independent() {
+fn highest_priority_wins_monitor_and_recording() {
     let now = Instant::now();
     let mut streams = Streams::new(&[1]);
     let mut idle = fixture(1, &[10]);
@@ -154,7 +154,7 @@ fn highest_priority_wins_monitor_while_recording_stays_independent() {
     console[22] = 2;
     streams.receive_from(&console, now, Some("192.0.2.10".parse().unwrap()));
     assert_eq!(streams.samples(now)[0].slots, [100]);
-    assert_eq!(streams.snapshot(1..2, now)[0].1, [10]);
+    assert_eq!(streams.snapshot(1..2, now)[0].1, [100]);
     let rows = serde_json::to_value(streams.sources(1, now)).unwrap();
     assert_eq!(rows[0]["priority"], 100);
     assert_eq!(rows[0]["ip"], "192.0.2.10");
@@ -166,6 +166,7 @@ fn highest_priority_wins_monitor_while_recording_stays_independent() {
     streams.receive(&console, now);
     assert_eq!(streams.samples(now)[0].slots, [10]);
     assert_eq!(streams.sources(1, now).len(), 1);
+    assert_eq!(streams.snapshot(1..2, now)[0].1, [10]);
     assert!(streams.sources(1, now + LOSS).is_empty());
 }
 

@@ -9,7 +9,7 @@ This is a planning matrix, not an assertion of shipped functionality. No live ha
 | LSC other models (e.g. user-supplied models) | Determine per model | Determine per model; no inherited claims | Unknown |
 | Obsidian NETRON EP2/EN4/EP4/EN12 and other models | Art-Net where supported | Documented Art-Net subset; integrated web interface may be available; open in browser when direct API not verified | Research/simulation |
 | ONYX console | Not a node adapter | Not an initial console control target | Out of scope |
-| sACN sources | IPv4 unicast on 0.0.0.0:5568, optional multicast joins for monitoring and capture | Highest-priority active monitor source; preview-only source pin; unchanged first-source recording | Windows local UDP simulation received 300 full universes in a four-second recording. Physical hardware and multicast capacity unverified. |
+| sACN sources | IPv4 unicast on 0.0.0.0:5568, optional multicast joins for monitoring and capture | Highest-priority active monitor source; preview-only source pin; highest-priority scene recording | Windows local UDP simulation received 300 full universes in a four-second recording. Physical hardware and multicast capacity unverified. |
 | sACN recall | No discovery | Explicitly armed IPv4 unicast or multicast data and stream termination, priority 0–200 | Packet fixtures and simulated timed sender only. No physical output tests. |
 
 ## Plot-only presets
