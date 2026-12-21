@@ -12,3 +12,5 @@ coverage/
 *.[gG][dD][tT][fF]
 *.[xX][mM][lL]
 *.[pP][dD][fF]
+luma-issues.json
+.continue/
