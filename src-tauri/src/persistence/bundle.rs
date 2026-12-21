@@ -405,7 +405,7 @@ pub(super) fn replace_temp_file(
     Ok(())
 }
 
-fn sibling_name(path: &Path, suffix: &str) -> PathBuf {
+pub(super) fn sibling_name(path: &Path, suffix: &str) -> PathBuf {
     static NEXT_TEMP: AtomicU64 = AtomicU64::new(1);
     let counter = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
     let file_name = path.file_name().unwrap_or_default().to_string_lossy();

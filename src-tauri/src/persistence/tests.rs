@@ -28,6 +28,45 @@ fn empty_project() -> ProjectV1 {
 }
 
 #[test]
+fn restores_latest_local_project_but_ignores_export_and_bad_preferences() {
+    let dir = temp_dir("recent");
+    let record = dir.join("recent.json");
+    let primary = dir.join("Main.luma");
+    let copied = dir.join("Export.luma");
+    let store = ProjectStore::with_recent_file(record.clone());
+    assert!(store.restore_recent().unwrap().is_none());
+    let mut project = empty_project();
+    project.name = "Restorable venue".into();
+    store.save_to(&primary, &project, true).unwrap();
+    let mut exported = project.clone();
+    exported.name = "Export only".into();
+    store.save_to(&copied, &exported, false).unwrap();
+    assert_eq!(
+        ProjectStore::with_recent_file(record.clone())
+            .restore_recent()
+            .unwrap(),
+        Some((project, "Main.luma".into()))
+    );
+    let reopened = ProjectStore::with_recent_file(record.clone());
+    reopened.open(&copied).unwrap();
+    assert_eq!(
+        ProjectStore::with_recent_file(record.clone())
+            .restore_recent()
+            .unwrap(),
+        Some((exported, "Export.luma".into()))
+    );
+    fs::remove_file(&copied).unwrap();
+    let missing = ProjectStore::with_recent_file(record.clone());
+    assert!(missing.restore_recent().is_err());
+    assert!(missing.current_path().unwrap().is_none());
+    fs::write(&record, br#""relative.luma""#).unwrap();
+    assert!(missing.restore_recent().is_err());
+    fs::remove_file(primary).unwrap();
+    fs::remove_file(record).unwrap();
+    fs::remove_dir(dir).unwrap();
+}
+
+#[test]
 fn shared_project_example_matches_the_native_contract() {
     let example: ProjectManifestV1 =
         serde_json::from_str(include_str!("../../../contracts/project-v1.example.json")).unwrap();

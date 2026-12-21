@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The desktop reopens the last successfully opened or saved local project on startup, falling back to a blank workspace if it is unavailable.
+
 - Scene recording and playback now live alongside fixture patching in the desktop sidebar. The local browser is monitor-only.
 
 - The browser venue view follows the active PDF page with read-only fixture and node positions, plus separate live level updates.

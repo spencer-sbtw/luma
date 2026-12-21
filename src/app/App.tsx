@@ -1,15 +1,18 @@
 import { useEffect, useState } from "react";
 import type { Workspace } from "../domain/workspace";
-import { chooseDmxlan, chooseShow, input } from "../shared/ipc";
+import { chooseDmxlan, chooseShow, input, type RecentProject } from "../shared/ipc";
+import type { FileCommandResultV1 } from "../domain/project";
 import { Desk } from "./Desk";
 import { Releases } from "../features/releases/Releases";
 import { version } from "../../package.json";
 import "./app.css";
 
 type Loader = () => Promise<Workspace>;
-type State = { status: "loading" | "failed" } | { status: "ready"; workspace: Workspace };
+type RecentLoader = () => Promise<FileCommandResultV1<RecentProject>>;
+type State = { status: "loading" | "failed" }
+  | { status: "ready"; workspace: Workspace; recent?: RecentProject; restoreWarning?: string };
 
-export function App({ load }: { load: Loader }) {
+export function App({ load, restore }: { load: Loader; restore?: RecentLoader }) {
   const [state, setState] = useState<State>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
 
@@ -18,19 +21,30 @@ export function App({ load }: { load: Loader }) {
     async function open() {
       try {
         const workspace = await load();
-        if (active) setState({ status: "ready", workspace });
+        let recent: RecentProject | undefined;
+        let restoreWarning: string | undefined;
+        if (restore) {
+          try {
+            const result = await restore();
+            if (result.status === "ok") recent = result.value;
+            if (result.status === "error") restoreWarning = "The last project could not be reopened. Open a project from the File menu.";
+          } catch {
+            restoreWarning = "The last project could not be reopened. Open a project from the File menu.";
+          }
+        }
+        if (active) setState({ status: "ready", workspace, recent, restoreWarning });
       } catch {
         if (active) setState({ status: "failed" });
       }
     }
     void open();
     return () => { active = false; };
-  }, [load, attempt]);
+  }, [load, restore, attempt]);
 
   if (state.status === "ready") {
     return (
       <Desk input={input} title={state.workspace.project.name} chooseShow={chooseShow} chooseNodes={chooseDmxlan}
-        inventory={<Inventory nodes={state.workspace.nodes} />} releases={<Releases version={version} />} />
+        recent={state.recent} restoreWarning={state.restoreWarning} inventory={<Inventory nodes={state.workspace.nodes} />} releases={<Releases version={version} />} />
     );
   }
 

@@ -2,6 +2,8 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import fixture from "../../contracts/workspace-v1.example.json";
+import saved from "../../contracts/project-v1.example.json";
+import { projectV1Schema } from "../domain/project";
 import { parseWorkspace } from "../domain/workspace";
 import { App } from "./App";
 
@@ -20,6 +22,22 @@ it("shows the offline context while waiting for the host", () => {
   expect(screen.getByText("Offline")).toBeTruthy();
   expect(screen.getByRole("status").textContent).toContain("Loading");
   expect(screen.queryByRole("table")).toBeNull();
+});
+
+it("shows the restored project as saved when starting the desktop", async () => {
+  const project = { ...projectV1Schema.parse(saved.project), name: "Previously saved venue" };
+  render(<App load={async () => parseWorkspace(fixture)}
+    restore={async () => ({ status: "ok", value: { project, fileName: "Venue.luma" } })} />);
+  expect(await screen.findByRole("heading", { name: "Previously saved venue" })).toBeTruthy();
+  expect(screen.getByText("Saved")).toBeTruthy();
+});
+
+it("keeps the workspace usable when restore fails without printing a private path", async () => {
+  render(<App load={async () => parseWorkspace(fixture)}
+    restore={async () => { throw new Error("private details"); }} />);
+  expect((await screen.findByRole("alert")).textContent).toContain("could not be reopened");
+  expect(screen.queryByText("private details")).toBeNull();
+  expect(screen.getByRole("menuitem", { name: "File" })).toBeTruthy();
 });
 
 it("distinguishes an empty simulation from an error", async () => {

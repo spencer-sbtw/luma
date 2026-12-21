@@ -199,6 +199,38 @@ struct OpenProjectValue {
     project: ProjectV1,
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RecentProjectValue {
+    project: ProjectV1,
+    file_name: String,
+}
+
+#[tauri::command]
+async fn restore_recent_project_v1(
+    store: State<'_, ProjectStore>,
+) -> Result<FileCommandResultV1<RecentProjectValue>, ProjectErrorV1> {
+    let store = store.inner().clone();
+    Ok(
+        match tauri::async_runtime::spawn_blocking(move || store.restore_recent()).await {
+            Ok(Ok(Some((project, file_name)))) => FileCommandResultV1::Ok {
+                value: RecentProjectValue { project, file_name },
+            },
+            Ok(Ok(None)) => FileCommandResultV1::Cancelled,
+            Ok(Err(error)) => FileCommandResultV1::Error { error },
+            Err(_) => FileCommandResultV1::Error {
+                error: ProjectErrorV1 {
+                    code: ProjectErrorCodeV1::Io,
+                    message:
+                        "The last project could not be reopened. Open a project from the File menu."
+                            .into(),
+                    issues: None,
+                },
+            },
+        },
+    )
+}
+
 #[tauri::command(rename_all = "camelCase")]
 async fn read_project_pdf_v1(
     store: State<'_, ProjectStore>,
@@ -378,14 +410,17 @@ fn main() {
     let monitor = Arc::new(Monitor::default());
     let scenes = Scenes::new(monitor.clone());
     let plot = Plot::default();
-    let project_store = ProjectStore::default();
-    let web_store = project_store.clone();
     let builder = tauri::Builder::default()
         .manage(monitor.clone())
         .manage(scenes.clone())
         .manage(plot.clone())
         .setup(move |app|{
             let assets=app.asset_resolver();
+            let project_store = app.path().app_local_data_dir().ok()
+                .map(|dir| ProjectStore::with_recent_file(dir.join("recent-project.json")))
+                .unwrap_or_default();
+            let web_store = project_store.clone();
+            app.manage(project_store);
             let pdf_state = plot.clone();
             let host=WebHost::start(move |name|assets.get(name.to_owned()).map(|asset|(asset.mime_type,asset.bytes)),move |value|{
                 if matches!(value, MonitorRoute::Levels) {
@@ -412,7 +447,6 @@ fn main() {
                 let _=window.state::<Scenes>().run(Action::Disarm,true);
             }
         })
-        .manage(project_store)
         .on_page_load(|webview, payload| {
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
                 let _=webview.state::<Scenes>().run(Action::Disarm,true);
@@ -428,6 +462,7 @@ fn main() {
         publish_plot_v1,
         import_pdf_v1,
         open_project_v1,
+        restore_recent_project_v1,
         read_project_pdf_v1,
         save_project_v1,
         export_project_v1,
@@ -447,6 +482,7 @@ fn main() {
         publish_plot_v1,
         import_pdf_v1,
         open_project_v1,
+        restore_recent_project_v1,
         read_project_pdf_v1,
         save_project_v1,
         export_project_v1,

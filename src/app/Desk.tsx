@@ -19,7 +19,7 @@ import { FixturePlot } from "../features/plot/FixturePlot";
 import { ShowImportPanel } from "../features/imports/ShowImportPanel";
 import { importShow, type Show } from "../domain/show";
 import { PdfPlanPlot } from "../features/plot/PdfPlanPlot";
-import type { ProjectCommandsV1 } from "../shared/ipc";
+import type { ProjectCommandsV1, RecentProject } from "../shared/ipc";
 
 type DeskProps = {
   input: Input;
@@ -30,6 +30,8 @@ type DeskProps = {
   releases?: ReactNode;
   chooseShow?: () => Promise<Show | null>;
   projectCommands?: ProjectCommandsV1;
+  recent?: RecentProject;
+  restoreWarning?: string;
 };
 
 function newProjectId(): string {
@@ -52,17 +54,49 @@ function emptyProject(name: string): ProjectV1 {
   };
 }
 
-export function Desk({ input, title, children, chooseNodes, inventory, releases, chooseShow, projectCommands = projectCommandsV1 }: DeskProps) {
-  const [fixtures, onChange] = useState<Fixture[]>([]);
-  const [library, setLibrary] = useState<readonly Profile[]>(defaultProfiles);
-  const [selectedId, onSelect] = useState<string | null>(null);
-  const [initialProject] = useState<ProjectV1>(() => emptyProject(title));
+function projectEditorState(saved: ProjectV1) {
+  const savedLibrary: Profile[] = saved.fixtureTypes.map(type => ({
+    id: type.id, name: type.name, modes: type.modes.map(mode => ({ ...mode })), source: "Project",
+  }));
+  const nextLibrary = [...defaultProfiles, ...savedLibrary.filter(type =>
+    !defaultProfiles.some(defaultType => defaultType.id === type.id),
+  )];
+  const nextFixtures: Fixture[] = [];
+  for (const fixture of saved.fixtures) {
+    if (fixture.patchBreaks.length !== 1) continue;
+    const patchBreak = fixture.patchBreaks[0]!;
+    if (patchBreak.protocolAddress.kind !== "sacn") continue;
+    const placement = saved.placements.find(item =>
+      item.target.kind === "fixture" && item.target.id === fixture.id,
+    );
+    const position = nextPosition(nextFixtures);
+    nextFixtures.push({
+      id: fixture.id,
+      name: fixture.name,
+      profileId: fixture.typeId,
+      modeId: fixture.modeId,
+      universe: patchBreak.protocolAddress.universe,
+      address: patchBreak.address,
+      x: placement ? Math.round(placement.x * 100) : position.x,
+      y: placement ? Math.round(placement.y * 100) : position.y,
+    });
+  }
+  return { nextLibrary, nextFixtures };
+}
+
+export function Desk({ input, title, children, chooseNodes, inventory, releases, chooseShow,
+  projectCommands = projectCommandsV1, recent, restoreWarning }: DeskProps) {
+  const [initialProject] = useState<ProjectV1>(() => recent?.project ?? emptyProject(title));
+  const [initialPatch] = useState(() => projectEditorState(initialProject));
+  const [fixtures, onChange] = useState<Fixture[]>(initialPatch.nextFixtures);
+  const [library, setLibrary] = useState<readonly Profile[]>(initialPatch.nextLibrary);
+  const [selectedId, onSelect] = useState<string | null>(initialPatch.nextFixtures[0]?.id ?? null);
   const [project, setProject] = useState<ProjectV1>(initialProject);
-  const [selectedPageId, setSelectedPageId] = useState<string | null>(null);
+  const [selectedPageId, setSelectedPageId] = useState<string | null>(initialProject.pages[0]?.id ?? null);
   const [baseline, setBaseline] = useState(() => JSON.stringify(initialProject));
-  const [fileName, setFileName] = useState("");
+  const [fileName, setFileName] = useState(recent?.fileName ?? "");
   const [projectMessage, setProjectMessage] = useState("");
-  const [projectError, setProjectError] = useState("");
+  const [projectError, setProjectError] = useState(restoreWarning ?? "");
   const [showPatch, setShowPatch] = useState(true);
   const [sidebar, setSidebar] = useState<"patch" | "scenes">("patch");
   function showScenes() { setShowPatch(true); setSidebar("scenes"); }
@@ -206,32 +240,7 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
   }
 
   function fromProject(saved: ProjectV1) {
-    const savedLibrary: Profile[] = saved.fixtureTypes.map(type => ({
-      id: type.id, name: type.name, modes: type.modes.map(mode => ({ ...mode })), source: "Project",
-    }));
-    const nextLibrary = [...defaultProfiles, ...savedLibrary.filter(type =>
-      !defaultProfiles.some(defaultType => defaultType.id === type.id),
-    )];
-    const nextFixtures: Fixture[] = [];
-    for (const fixture of saved.fixtures) {
-      if (fixture.patchBreaks.length !== 1) continue;
-      const patchBreak = fixture.patchBreaks[0]!;
-      if (patchBreak.protocolAddress.kind !== "sacn") continue;
-      const placement = saved.placements.find(item =>
-        item.target.kind === "fixture" && item.target.id === fixture.id,
-      );
-      const position = nextPosition(nextFixtures);
-      nextFixtures.push({
-        id: fixture.id,
-        name: fixture.name,
-        profileId: fixture.typeId,
-        modeId: fixture.modeId,
-        universe: patchBreak.protocolAddress.universe,
-        address: patchBreak.address,
-        x: placement ? Math.round(placement.x * 100) : position.x,
-        y: placement ? Math.round(placement.y * 100) : position.y,
-      });
-    }
+    const { nextLibrary, nextFixtures } = projectEditorState(saved);
     setLibrary(nextLibrary);
     onChange(nextFixtures);
     onSelect(nextFixtures[0]?.id ?? null);

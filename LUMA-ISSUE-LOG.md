@@ -25,3 +25,9 @@
 - Moved recording, playback and local Browser access into the desktop sidebar beside Fixture patch. Existing desktop arming, destination checks and play confirmation were retained.
 - Replaced the browser scene console with venue sign-in and monitoring only. The HTTP server has a typed read-only monitor callback and rejects every scene action, even with a valid token. Local sign-in and venue/PDF access still work.
 - Verified: 43 offline Rust tests, Windows GNU desktop type-check, 166-test frontend gate and the six focused desktop tests including the added sidebar regression. Covered denied HTTP actions and mocked browser/desktop interactions, with no output sent to real lighting equipment.
+
+## #5: reopen the last local project
+
+- Startup used to construct a blank project after loading the workspace. The native store now remembers just the last successful local Open or Save path in a bounded per-user preference, not the project contents. Export does not change the remembered project.
+- Startup uses the regular bundle validator and restores the saved fixture patch and first page. Missing or invalid files fall back to a usable blank workspace with an explanation. Explicit smoke-test builds skip auto-restore.
+- Verified with 44 offline Rust tests, the Windows GNU desktop binary type-check, and 169 frontend tests plus lint, type check and web build. Tests used synthetic projects and mocked UI; no private project was opened.

@@ -38,6 +38,9 @@ const importPdfValueSchema = z.strictObject({
   pages: z.array(planPageV1Schema).max(512),
 });
 const openedProjectValueSchema = z.strictObject({ project: projectV1Schema });
+const recentProjectValueSchema = openedProjectValueSchema.extend({ fileName: z.string().min(1) });
+export type RecentProject = z.infer<typeof recentProjectValueSchema>;
+
 const savedProjectValueSchema = z.strictObject({ fileName: z.string().min(1) });
 
 export interface ProjectCommandsV1 {
@@ -54,6 +57,10 @@ export async function import_pdf_v1(): Promise<FileCommandResultV1<{ asset: PdfA
 
 export async function open_project_v1(): Promise<FileCommandResultV1<{ project: ProjectV1 }>> {
   return parseCommandResult(await invoke<unknown>("open_project_v1"), value => openedProjectValueSchema.parse(value));
+}
+
+export async function restoreRecentProject(): Promise<FileCommandResultV1<RecentProject>> {
+  return parseCommandResult(await invoke<unknown>("restore_recent_project_v1"), value => recentProjectValueSchema.parse(value));
 }
 
 export async function read_project_pdf_v1(input: { assetId: Id }): Promise<Uint8Array> {

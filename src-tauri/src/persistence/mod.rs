@@ -1,4 +1,5 @@
 mod bundle;
+mod recent;
 #[cfg(test)]
 mod tests;
 mod validate;
@@ -276,6 +277,7 @@ pub(crate) fn error(code: ProjectErrorCodeV1, message: &'static str) -> ProjectE
 #[derive(Clone, Default)]
 pub struct ProjectStore {
     inner: Arc<Mutex<Session>>,
+    recent_file: Option<Arc<PathBuf>>,
 }
 
 #[derive(Default)]
@@ -285,6 +287,40 @@ struct Session {
 }
 
 impl ProjectStore {
+    pub fn with_recent_file(path: PathBuf) -> Self {
+        Self {
+            recent_file: Some(Arc::new(path)),
+            ..Self::default()
+        }
+    }
+
+    pub fn restore_recent(&self) -> Result<Option<(ProjectV1, String)>, ProjectErrorV1> {
+        let Some(settings) = &self.recent_file else {
+            return Ok(None);
+        };
+        let Some(path) = recent::read(settings)? else {
+            return Ok(None);
+        };
+        let project = self.open(&path).map_err(|_| {
+            error(
+                ProjectErrorCodeV1::Io,
+                "The last project could not be reopened. Open a project from the File menu.",
+            )
+        })?;
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("Venue.luma")
+            .to_owned();
+        Ok(Some((project, name)))
+    }
+
+    fn remember_project(&self, path: &Path) {
+        if let Some(settings) = &self.recent_file {
+            recent::write(settings, path);
+        }
+    }
+
     pub fn import_pdf(
         &self,
         file_name: String,
@@ -335,6 +371,7 @@ impl ProjectStore {
         let mut session = self.lock()?;
         session.assets = assets;
         session.current_path = Some(path.to_path_buf());
+        self.remember_project(path);
         Ok(project)
     }
 
@@ -375,6 +412,7 @@ impl ProjectStore {
         bundle::write_bundle(path, project, &session.assets)?;
         if update_location {
             session.current_path = Some(path.to_path_buf());
+            self.remember_project(path);
         }
         Ok(())
     }
