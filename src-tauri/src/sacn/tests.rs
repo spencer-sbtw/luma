@@ -130,8 +130,9 @@ fn per_universe_source_lock_expires_and_termination_clears() {
     other[111] = 1;
     streams.receive(&other, now + Duration::from_millis(2499));
     let stale = streams.samples(now + LOSS);
-    assert_eq!(stale[0].slots, [12, 34]);
-    assert_eq!(stale[0].age_ms, 2500);
+    assert_eq!(stale[0].slots, [0]);
+    assert_eq!(stale[0].age_ms, 1);
+    assert!(streams.snapshot(1..2, now + LOSS).is_empty());
     streams.receive(&other, now + LOSS);
     assert_eq!(streams.samples(now + LOSS)[0].slots, [0]);
     other[111] = 2;
@@ -140,6 +141,46 @@ fn per_universe_source_lock_expires_and_termination_clears() {
     let remaining = streams.samples(now + LOSS);
     assert_eq!(remaining.len(), 1);
     assert_eq!(remaining[0].universe, 2);
+}
+
+#[test]
+fn highest_priority_wins_monitor_while_recording_stays_independent() {
+    let now = Instant::now();
+    let mut streams = Streams::new(&[1]);
+    let mut idle = fixture(1, &[10]);
+    idle[108] = 1;
+    streams.receive_from(&idle, now, Some("192.0.2.2".parse().unwrap()));
+    let mut console = fixture(1, &[100]);
+    console[22] = 2;
+    streams.receive_from(&console, now, Some("192.0.2.10".parse().unwrap()));
+    assert_eq!(streams.samples(now)[0].slots, [100]);
+    assert_eq!(streams.snapshot(1..2, now)[0].1, [10]);
+    let rows = serde_json::to_value(streams.sources(1, now)).unwrap();
+    assert_eq!(rows[0]["priority"], 100);
+    assert_eq!(rows[0]["ip"], "192.0.2.10");
+    assert_eq!(rows[0]["automatic"], true);
+    assert_eq!(rows[1]["priority"], 1);
+    assert_eq!(rows[1]["automatic"], false);
+    console[111] = 1;
+    console[112] = 0x40;
+    streams.receive(&console, now);
+    assert_eq!(streams.samples(now)[0].slots, [10]);
+    assert_eq!(streams.sources(1, now).len(), 1);
+    assert!(streams.sources(1, now + LOSS).is_empty());
+}
+
+#[test]
+fn late_high_priority_source_can_enter_full_bounded_table() {
+    let now = Instant::now();
+    let mut streams = Streams::new(&[1]);
+    for id in 0..16 {
+        let mut packet = fixture(1, &[id]);
+        packet[22] = id;
+        packet[108] = if id == 15 { 100 } else { 1 };
+        streams.receive(&packet, now);
+    }
+    assert_eq!(streams.sources(1, now).len(), 8);
+    assert_eq!(streams.samples(now)[0].slots, [15]);
 }
 
 #[test]
@@ -170,7 +211,7 @@ fn records_three_hundred_universes_across_bounded_batches() {
         .drain(now, |buf| {
             let packet = packets.next().ok_or(ErrorKind::WouldBlock)?;
             buf[..packet.len()].copy_from_slice(&packet);
-            Ok(packet.len())
+            Ok((packet.len(), None))
         })
         .unwrap()
     {}

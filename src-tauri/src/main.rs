@@ -386,6 +386,17 @@ fn start_input_v1(
 }
 
 #[tauri::command]
+fn read_input_sources_v1(
+    monitor: State<'_, Arc<Monitor>>,
+    universe: u16,
+) -> Result<Vec<luma::sacn::SourceSample>, &'static str> {
+    if !(1..=63999).contains(&universe) {
+        return Err("invalid_universe");
+    }
+    monitor.sources(universe)
+}
+
+#[tauri::command]
 fn read_input_v1(monitor: State<'_, Arc<Monitor>>) -> Result<Vec<Frame>, &'static str> {
     monitor.poll()
 }
@@ -471,6 +482,7 @@ fn main() {
         preview_show_v1,
         start_input_v1,
         read_input_v1,
+        read_input_sources_v1,
         stop_input_v1,
         smoke_ready
     ]);
@@ -491,6 +503,7 @@ fn main() {
         preview_show_v1,
         start_input_v1,
         read_input_v1,
+        read_input_sources_v1,
         stop_input_v1
     ]);
     builder

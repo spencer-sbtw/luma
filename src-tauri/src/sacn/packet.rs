@@ -6,6 +6,8 @@ pub(super) struct Data<'a> {
     pub cid: [u8; 16],
     pub sequence: u8,
     pub terminated: bool,
+    pub priority: u8,
+    pub name: &'a [u8],
     pub slots: &'a [u8],
 }
 
@@ -40,6 +42,10 @@ pub(super) fn parse(bytes: &[u8]) -> Option<Data<'_>> {
         cid: bytes[22..38].try_into().ok()?,
         sequence: bytes[111],
         terminated: bytes[112] & 0x40 != 0,
+        priority: bytes[108],
+        name: bytes.split_at(108).0[44..]
+            .split(|byte| *byte == 0)
+            .next()?,
         slots: &bytes[126..],
     })
 }

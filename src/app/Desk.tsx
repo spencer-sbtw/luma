@@ -494,7 +494,8 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
             <div hidden={sidebar !== "scenes"}><SceneConsole onPhase={setScenePhase} /></div>
             {previewOpen && <SacnPreview universe={previewUniverse} onUniverse={setPreviewUniverse}
               frames={monitor.frames} onClose={togglePreview}
-              multicast={monitorMulticast} onMulticast={setMonitorMulticast} />}
+              multicast={monitorMulticast} onMulticast={setMonitorMulticast}
+              readSources={input.sources} />}
             <div hidden={sidebar !== "patch"}>
             {selectedDevice && <NodeEditor device={selectedDevice} devices={project.devices}
               draft={nodes.drafts.get(selectedDevice.id)} onDraft={value => nodes.changeDraft(selectedDevice.id, value)}

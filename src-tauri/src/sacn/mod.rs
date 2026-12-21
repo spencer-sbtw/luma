@@ -9,8 +9,9 @@ mod tests;
 
 use std::collections::BTreeSet;
 use std::io::{self, ErrorKind};
-use std::net::{Ipv4Addr, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 use std::time::Instant;
+pub use streams::SourceSample;
 use streams::{Streams, LOSS};
 
 pub struct Sample {
@@ -172,9 +173,18 @@ impl Receiver {
             .filtered(Instant::now(), |u| self.preview.contains(&u))
     }
 
+    pub(crate) fn sources(&self, universe: u16) -> Vec<SourceSample> {
+        if !self.preview.contains(&universe) {
+            return Vec::new();
+        }
+        self.sampler.streams.sources(universe, Instant::now())
+    }
+
     pub(crate) fn drain(&mut self) -> io::Result<bool> {
         self.sampler.drain(Instant::now(), |buf| {
-            self.socket.recv_from(buf).map(|(n, _)| n)
+            self.socket
+                .recv_from(buf)
+                .map(|(n, from)| (n, Some(from.ip())))
         })
     }
 }
@@ -220,14 +230,15 @@ impl Sampler {
         now: Instant,
         read: impl FnMut(&mut [u8]) -> io::Result<usize>,
     ) -> io::Result<Vec<Sample>> {
-        self.drain(now, read)?;
+        let mut read = read;
+        self.drain(now, |buf| read(buf).map(|n| (n, None)))?;
         Ok(self.streams.samples(now))
     }
 
     fn drain(
         &mut self,
         now: Instant,
-        mut read: impl FnMut(&mut [u8]) -> io::Result<usize>,
+        mut read: impl FnMut(&mut [u8]) -> io::Result<(usize, Option<IpAddr>)>,
     ) -> io::Result<bool> {
         // After suspension, queued datagrams have unknown arrival times.
         self.discarding |= now.duration_since(self.last_poll) >= LOSS;
@@ -235,7 +246,9 @@ impl Sampler {
         let mut buf = [0; 639]; // one byte beyond the largest supported packet
         for _ in 0..128 {
             match read(&mut buf) {
-                Ok(n) if !self.discarding => self.streams.receive(&buf[..n], now),
+                Ok((n, from)) if !self.discarding => {
+                    self.streams.receive_from(&buf[..n], now, from)
+                }
                 Ok(_) => {}
                 Err(e) if e.kind() == ErrorKind::WouldBlock => {
                     self.discarding = false;

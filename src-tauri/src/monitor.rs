@@ -138,6 +138,14 @@ impl Monitor {
             .unwrap_or_default()
     }
 
+    pub fn sources(&self, universe: u16) -> Result<Vec<crate::sacn::SourceSample>, &'static str> {
+        let state = self.0.lock().map_err(|_| "unavailable")?;
+        if !state.previewing || state.failed {
+            return Err("inactive");
+        }
+        Ok(state.receiver.as_ref().ok_or("inactive")?.sources(universe))
+    }
+
     pub fn poll(&self) -> Result<Vec<Frame>, &'static str> {
         let state = self.0.lock().map_err(|_| "unavailable")?;
         if !state.previewing {

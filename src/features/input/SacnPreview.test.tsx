@@ -32,3 +32,17 @@ it("shows fresh slot levels without turning absent or stale slots into zero", ()
   expect(screen.queryByRole("listitem")).toBeNull();
   expect(screen.getByRole("status").textContent).toContain("no current signal");
 });
+
+it("lists sources and pins only the preview display", async () => {
+  const low = { cid: "1".repeat(32), name: "Backup", ip: "192.0.2.2", priority: 1, ageMs: 0, slots: [10], automatic: false };
+  const high = { cid: "2".repeat(32), name: "MA2", ip: "192.0.2.10", priority: 100, ageMs: 0, slots: [100], automatic: true };
+  const readSources = vi.fn().mockResolvedValue([high, low]);
+  render(<SacnPreview universe={1} onUniverse={vi.fn()} onClose={vi.fn()} multicast
+    onMulticast={vi.fn()} readSources={readSources} frames={[{ universe: 1, slots: [100], ageMs: 0 }]} />);
+  expect(await screen.findByText("MA2 / 192.0.2.10 / priority 100 (Auto)")).toBeTruthy();
+  expect(screen.getByLabelText("DMX slots").firstChild?.textContent).toBe("1 100");
+  fireEvent.change(screen.getByLabelText("Displayed sender"), { target: { value: low.cid } });
+  expect(screen.getByLabelText("DMX slots").firstChild?.textContent).toBe("1 10");
+  fireEvent.change(screen.getByLabelText("Displayed sender"), { target: { value: "" } });
+  expect(screen.getByLabelText("DMX slots").firstChild?.textContent).toBe("1 100");
+});

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { maxUniverse } from "../../domain/fixtures";
-import { maxUniverses, staleMs, type Frame } from "../../domain/frames";
+import { maxUniverses, staleMs, type Frame, type Input } from "../../domain/frames";
+import { useSacnSources } from "./useSacnSources";
 import "./sacnPreview.css";
 
 /** Preserve the normal ordering unless the selected preview needs a monitor slot. */
@@ -9,17 +10,22 @@ export function previewUniverseKey(patched: readonly number[], preview: number |
   return [preview, ...patched.filter(universe => universe !== preview)].join(",");
 }
 
-export function SacnPreview({ universe, onUniverse, frames, onClose, multicast, onMulticast }: {
+export function SacnPreview({ universe, onUniverse, frames, onClose, multicast, onMulticast, readSources }: {
   universe: number;
   onUniverse: (universe: number) => void;
   frames: readonly Frame[];
   onClose: () => void;
   multicast: boolean;
   onMulticast: (multicast: boolean) => void;
+  readSources?: Input["sources"];
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const frame = frames.find(item => item.universe === universe && item.ageMs < staleMs);
+  const [pin, setPin] = useState<{ universe: number; cid: string } | null>(null);
+  const sources = useSacnSources(readSources, universe);
+  const pinned = pin?.universe === universe ? pin.cid : "";
+  const frame = pinned ? sources.find(source => source.cid === pinned)
+    : frames.find(item => item.universe === universe && item.ageMs < staleMs);
   function choose(next: number) {
     if (!Number.isInteger(next) || next < 1 || next > maxUniverse) {
       setError("Enter a whole universe number from 1 to 63999.");
@@ -53,6 +59,28 @@ export function SacnPreview({ universe, onUniverse, frames, onClose, multicast, 
       <button type="button" aria-label="Next universe" disabled={universe >= maxUniverse} onClick={() => choose(universe + 1)}>+</button>
       <button type="submit">View</button>
     </form>
+    {readSources && <div className="sacn-senders">
+      <label>Displayed sender
+        <select value={pinned} onChange={event => setPin(
+          event.target.value ? { universe, cid: event.target.value } : null
+        )}>
+          <option value="">Auto (highest priority)</option>
+          {pinned && !sources.some(source => source.cid === pinned) &&
+            <option value={pinned}>Pinned sender offline</option>}
+          {sources.map(source => <option key={source.cid} value={source.cid}>
+            {source.name || "Unnamed sender"} / {source.ip ?? "unknown IP"} / priority {source.priority}
+          </option>)}
+        </select>
+      </label>
+      <ul aria-label="Active sACN senders">
+        {sources.map(source => <li key={source.cid}>
+          {source.name || "Unnamed sender"} / {source.ip ?? "unknown IP"} / priority {source.priority}
+          {source.automatic ? " (Auto)" : ""}
+        </li>)}
+      </ul>
+      {sources.length === 0 && <p>No active senders detected on universe {universe}.</p>}
+      <small>Up to eight active senders. A pin only changes this preview.</small>
+    </div>}
     {error && <p role="alert">{error}</p>}
     <p role="status">Universe {universe}: {frame?.slots.length
       ? "receiving " + frame.slots.length + " slots" : "no current signal"}. Receive-only.</p>

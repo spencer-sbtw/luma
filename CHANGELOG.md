@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- List active sACN senders per preview universe, show the highest-priority source automatically, or pin a sender in the preview without affecting recording.
+
 - Browse an offline Open Fixture Library snapshot to add a manufacturer fixture mode to your project without an MA2 file.
 
 - Choose unicast or multicast + unicast for live sACN monitoring. Scene recording retains its own receive mode and shares overlapping multicast subscriptions safely.

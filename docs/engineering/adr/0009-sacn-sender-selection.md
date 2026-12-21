@@ -1,0 +1,5 @@
+# 0009 — Separate sACN sender monitoring from scene recording
+
+An operator needs to distinguish controllers sending the same universe. The existing receiver tracks up to eight active source CIDs per subscribed universe for monitoring. A higher-priority source can displace the weakest known active source when the table is full; expired sources can always be replaced. Duplicate/out-of-order handling and the existing E1.31 stream-loss timeout apply per source. Auto chooses the highest universe priority and retains first-arrival preference among equal-priority active sources. This is universe-priority selection, not HTP or per-address priority merging.
+
+The desktop preview shows a bounded sender list from the native receiver. Only a selected universe is queried; name and IP remain local and are not part of the browser or project contract. A preview pin changes only the slot display and reports loss rather than silently switching to another sender. The plot remains automatic, and scene capture retains the pre-existing first-active source policy. No output behavior is changed.

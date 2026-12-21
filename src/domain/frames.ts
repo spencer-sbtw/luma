@@ -11,7 +11,20 @@ export const frameSchema = z.strictObject({
 export type Frame = Readonly<Omit<z.infer<typeof frameSchema>, "slots"> & { slots: readonly number[] }>;
 export const framesSchema = z.array(frameSchema).max(maxUniverses);
 
+export const sourceSchema = z.strictObject({
+  cid: z.string().regex(/^[0-9a-f]{32}$/),
+  name: z.string().max(128),
+  ip: z.ipv4().nullable(),
+  priority: z.int().min(0).max(200),
+  ageMs: z.int().min(0).max(4294967295),
+  slots: z.array(z.int().min(0).max(255)).max(512),
+  automatic: z.boolean(),
+});
+export const sourcesSchema = z.array(sourceSchema).max(8);
+export type SacnSource = z.infer<typeof sourceSchema>;
+
 export interface Input {
+  sources?(universe: number): Promise<readonly SacnSource[]>;
   start(address: string, universes: readonly number[], multicast?: boolean): Promise<void>;
   read(): Promise<readonly Frame[]>;
   stop(): Promise<void>;
