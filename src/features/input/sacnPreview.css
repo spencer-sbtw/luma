@@ -1,0 +1,7 @@
+.sacn-preview-title, .sacn-preview form { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; }
+.sacn-preview-title h2 { margin-right: auto; }
+.sacn-preview label { display: grid; gap: .3rem; flex: 1 1 7rem; }
+.sacn-preview input { width: 100%; min-width: 0; box-sizing: border-box; }
+.sacn-slots { list-style: none; padding: 0; display: grid; gap: .25rem; grid-template-columns: repeat(auto-fill, minmax(2.6rem, 1fr)); }
+.sacn-slots li { background: #101722; color: #f1f4fa; padding: .3rem .2rem; border-radius: .25rem; text-align: center; font-variant-numeric: tabular-nums; }
+.sacn-slots small { display: block; color: var(--muted); }

@@ -147,7 +147,7 @@ button:focus-visible { outline: 3px solid white; outline-offset: 4px; }
 .desk-grid h2 { font-size: 1.05rem; }
 .side-editor .patch-editor { min-height: 100%; box-sizing: border-box; }
 .side-editor .patch-editor, .side-editor form { gap: 0.65rem; }
-.side-view-tabs { display: flex; gap: .35rem; padding: .6rem; border-bottom: 1px solid var(--line); }
+.side-view-tabs { display: flex; flex-wrap: wrap; gap: .35rem; padding: .6rem; border-bottom: 1px solid var(--line); }
 .side-view-tabs [aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
 .side-editor :is(input,select,button) { padding: 0.5rem; font-size: 0.875rem; }
 .workflow {

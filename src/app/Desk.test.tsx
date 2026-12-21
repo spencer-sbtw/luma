@@ -76,6 +76,21 @@ it("opens desktop scenes beside the fixture patch without a modal", () => {
   expect(screen.queryByRole("region", { name: "Scenes" })).toBeNull();
 });
 
+it("uses the existing receive-only subscription for the optional sACN pane", async () => {
+  const input = setup();
+  await waitFor(() => expect(input.start).toHaveBeenCalledWith("0.0.0.0", [1]));
+  expect(screen.queryByRole("region", { name: "sACN preview" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "sACN preview" }));
+  fireEvent.click(screen.getByRole("button", { name: "Next universe" }));
+  await waitFor(() => expect(input.start).toHaveBeenLastCalledWith("0.0.0.0", [2, 1]));
+  fireEvent.change(screen.getByLabelText("Preview universe"), { target: { value: "42" } });
+  fireEvent.click(screen.getByRole("button", { name: "View" }));
+  await waitFor(() => expect(input.start).toHaveBeenLastCalledWith("0.0.0.0", [42, 1]));
+  fireEvent.click(screen.getByRole("button", { name: "Close preview" }));
+  await waitFor(() => expect(input.start).toHaveBeenLastCalledWith("0.0.0.0", [1]));
+  expect(screen.queryByRole("region", { name: "sACN preview" })).toBeNull();
+});
+
 it("automatically listens on all interfaces and follows the patch", async () => {
   const input = setup();
   await screen.findByText("50%");

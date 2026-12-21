@@ -91,6 +91,6 @@ export function useInput(input: Input, universeKey: string) {
     };
   }, [input, key]);
 
-  const limit = all.length > maxUniverses ? `Only the first ${maxUniverses} patched universes are monitored.` : "";
+  const limit = all.length > maxUniverses ? `Monitoring is limited to ${maxUniverses} universes, including any selected preview.` : "";
   return { phase, error: error || limit, frames: phase === "Listening" && key === subscription ? frames : [] };
 }

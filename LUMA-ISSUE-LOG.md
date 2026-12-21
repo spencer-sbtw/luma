@@ -43,3 +43,9 @@
 - Replaced manual model entry with Generic or a documented offline preset: NETRON EP2, grandMA2 NPU, or grandMA3 processing unit M/L/XL. Existing imported names remain selectable, not silently rewritten.
 - Port rows display and save in ascending P1, P2, P3 order. An explicit add-missing action fills only documented port positions and never changes existing bindings, directions or hardware. The hardware evidence page links the manufacturer references.
 - The full frontend gate passed with 171 tests, including simulated preset application, preservation of a previously patched port, and ordering. No MA-Net integration or hardware compatibility is implied.
+
+## #8: toggleable receive-only sACN preview
+
+- Added a desktop sACN preview tab and View-menu toggle with a universe field and previous/next buttons. It shows fresh DMX slot values, leaves absent slots unknown, and clears stale data.
+- The preview reuses the existing receiver and only prioritizes its universe while visible. Closing the pane restores the original patch subscription and the 16-universe monitoring budget stays in effect. Recording and playback stay desktop-only as in #4.
+- Verified: 174 frontend tests plus lint, type check and web build, 44 offline Rust library tests, and synthetic UI checks for expiry and subscription changes. No packets sent to live equipment. A Windows executable build was started separately without launching Luma.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Open a receive-only sACN preview beside the fixture patch and inspect slots by universe, including unpatched universes.
+
 - Select offline node models from presets, optionally fill missing physical ports, and see ports in ascending order.
 
 - Zoom PDF plans up to 1600% while re-rendering only the visible area within the existing canvas budget.

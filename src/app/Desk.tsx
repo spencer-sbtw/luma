@@ -14,6 +14,7 @@ import type { FixtureTypeV1, FixtureV1, PatchBreakV1, PlacementV1, ProjectV1 } f
 import { publishPlot, projectAssetSourceV1, projectCommandsV1 } from "../shared/ipc";
 import { MenuBar } from "./MenuBar";
 import { useInput } from "../features/input/useInput";
+import { SacnPreview, previewUniverseKey } from "../features/input/SacnPreview";
 import { PatchEditor } from "../features/patch/PatchEditor";
 import { FixturePlot } from "../features/plot/FixturePlot";
 import { ShowImportPanel } from "../features/imports/ShowImportPanel";
@@ -98,8 +99,11 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
   const [projectMessage, setProjectMessage] = useState("");
   const [projectError, setProjectError] = useState(restoreWarning ?? "");
   const [showPatch, setShowPatch] = useState(true);
-  const [sidebar, setSidebar] = useState<"patch" | "scenes">("patch");
+  const [sidebar, setSidebar] = useState<"patch" | "scenes" | "sacn">("patch");
+  const [previewUniverse, setPreviewUniverse] = useState(1);
+  const previewOpen = showPatch && sidebar === "sacn";
   function showScenes() { setShowPatch(true); setSidebar("scenes"); }
+  function togglePreview() { setShowPatch(true); setSidebar(previewOpen ? "patch" : "sacn"); }
   const dialog = useRef<HTMLDialogElement>(null);
   const [scenePhase, setScenePhase] = useState("idle");
   const [panel, setPanel] = useState("");
@@ -115,7 +119,7 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
   }
   const dirty = JSON.stringify(project) !== baseline;
   const universes = [...new Set(fixtures.map(f => f.universe))].sort((a, b) => a - b);
-  const monitor = useInput(input, universes.join(","));
+  const monitor = useInput(input, previewUniverseKey(universes, previewOpen ? previewUniverse : null));
   const selectedDevice = project.devices.find(device => device.id === selectedId);
   function selectMarker(id: string | null) {
     onSelect(id);
@@ -411,6 +415,7 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
           { label: "View", items: [
             { label: showPatch ? "Hide patch editor" : "Show patch editor", run: () => setShowPatch(!showPatch) },
             { label: "Scenes & web access", run: showScenes },
+            { label: previewOpen ? "Hide sACN preview" : "Show sACN preview", run: togglePreview },
             { label: "Offline nodes", run: () => inspect("Offline nodes") },
             { label: "Simulated nodes", run: () => inspect("Simulated nodes") },
             { label: "Release notes", run: () => inspect("Release notes") },
@@ -459,8 +464,11 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
             <div className="side-view-tabs" role="group" aria-label="Sidebar view">
               <button aria-pressed={sidebar === "patch"} onClick={() => setSidebar("patch")}>Fixture patch</button>
               <button aria-pressed={sidebar === "scenes"} onClick={showScenes}>Scenes</button>
+              <button aria-pressed={previewOpen} onClick={togglePreview}>sACN preview</button>
             </div>
             <div hidden={sidebar !== "scenes"}><SceneConsole onPhase={setScenePhase} /></div>
+            {previewOpen && <SacnPreview universe={previewUniverse} onUniverse={setPreviewUniverse}
+              frames={monitor.frames} onClose={togglePreview} />}
             <div hidden={sidebar !== "patch"}>
             {selectedDevice && <NodeEditor device={selectedDevice} devices={project.devices}
               draft={nodes.drafts.get(selectedDevice.id)} onDraft={value => nodes.changeDraft(selectedDevice.id, value)}
