@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { maxUniverse } from "../../domain/fixtures";
 import { deviceV1Schema, type DeviceV1, type DevicePortV1 } from "../../domain/project";
+import { nodeModelPresets } from "./nodeModelPresets";
 import "../patch/patch.css";
 import "./nodes.css";
 
@@ -26,9 +27,14 @@ function NodeForm({ device, draft: savedDraft, onDraft, devices, ip, onApply, on
   const setDraft = onDraft ?? setLocalDraft;
   const [confirm, setConfirm] = useState(false);
   const current = draft ?? device;
-  const parsed = deviceV1Schema.safeParse({ ...current, name: current.name.trim() });
+  const ports = current.ports.slice().sort((a, b) => a.number - b.number);
+  const parsed = deviceV1Schema.safeParse({ ...current, name: current.name.trim(), ports });
   const problem = parsed.success ? null : parsed.error.issues[0];
-  const invalidPort = typeof problem?.path[1] === "number" ? current.ports[problem.path[1]] : null;
+  const invalidPort = typeof problem?.path[1] === "number" ? ports[problem.path[1]] : null;
+  const preset = nodeModelPresets.find(item => item.model === current.model);
+  const originalModel = device.model && !nodeModelPresets.some(item => item.model === device.model) ? device.model : undefined;
+  const missingPorts = preset ? Array.from({ length: preset.ports }, (_, index) => index + 1)
+    .filter(number => !ports.some(port => port.number === number)) : [];
 
   function update(changes: Partial<DeviceV1>) {
     setConfirm(false);
@@ -69,15 +75,30 @@ function NodeForm({ device, draft: savedDraft, onDraft, devices, ip, onApply, on
         <input required value={current.name} onChange={event => update({ name: event.target.value })} />
       </label>
       <label>Model
-        <input value={current.model ?? ""} onChange={event => update({ model: event.target.value || undefined })} />
+        <select value={current.model ?? ""} onChange={event => {
+          const value = event.target.value;
+          if (!value || value === originalModel || nodeModelPresets.some(item => item.model === value)) {
+            update({ model: value || undefined });
+          }
+        }}>
+          <option value="">Generic / unspecified</option>
+          {originalModel && <option value={originalModel}>{originalModel} (from project)</option>}
+          {nodeModelPresets.map(item => <option key={item.model} value={item.model}>{item.model}</option>)}
+        </select>
       </label>
-      {current.ports.map(port => <Port key={port.number} port={port}
+      {preset && <p>Plot preset only. It does not discover or configure the physical device.</p>}
+      {missingPorts.length > 0 && <button type="button" className="secondary"
+        disabled={ports.length + missingPorts.length > 64}
+        onClick={() => update({ ports: [...ports, ...missingPorts.map(number => ({ number, direction: "unknown" as const }))] })}>
+        Add missing preset ports
+      </button>}
+      {ports.map(port => <Port key={port.number} port={port}
         change={next => update({ ports: current.ports.map(item => item === port ? next : item) })}
         remove={() => update({ ports: current.ports.filter(item => item !== port) })} />)}
       <button type="button" className="secondary" disabled={current.ports.length >= 64} onClick={addPort}>Add port</button>
       {problem && <div role="alert">{invalidPort
         ? `Port ${invalidPort.number} needs a whole number from ${invalidPort.binding?.kind === "artnet" ? "0 to 32767" : "1 to 63999"}.`
-        : problem.path[0] === "name" ? "Enter a node name of 1 to 64 characters." : "Check the model length (1024 characters maximum)."}</div>}
+        : problem.path[0] === "name" ? "Enter a node name of 1 to 64 characters." : "Review the node model and port settings."}</div>}
       <div className="patch-actions">
         <button type="submit" disabled={!draft || !parsed.success}>Apply changes</button>
         {draft ? <button type="button" className="secondary" onClick={() => setDraft(null)}>Discard</button>
@@ -100,7 +121,7 @@ function Port({ port, change, remove }: {
   const art = binding?.kind === "artnet";
   const address = art ? binding.portAddress : binding?.universe;
   return <fieldset>
-    <legend>Port {number}</legend>
+    <legend>P{number}</legend>
     <div className="patch-address">
       <label>Direction
         <select value={direction} onChange={event => change({

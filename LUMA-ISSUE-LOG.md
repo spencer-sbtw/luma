@@ -37,3 +37,9 @@
 - Both the PDF coordinate helper and the Zoom in button stopped at 400%, even though the app already rerasterized the visible region.
 - They now share the 1600% ceiling. The visible crop still rerenders at the available display resolution under the existing 16-megapixel and 8192-pixel edge bounds. Vector art can use the extra detail; zoom cannot recover pixels missing in a scan.
 - The full frontend gate passed with 170 tests, including a synthetic 1600% panned 4K view that stayed inside the canvas budget. No private PDF was opened for testing.
+
+## #7: offline node model presets and port order
+
+- Replaced manual model entry with Generic or a documented offline preset: NETRON EP2, grandMA2 NPU, or grandMA3 processing unit M/L/XL. Existing imported names remain selectable, not silently rewritten.
+- Port rows display and save in ascending P1, P2, P3 order. An explicit add-missing action fills only documented port positions and never changes existing bindings, directions or hardware. The hardware evidence page links the manufacturer references.
+- The full frontend gate passed with 171 tests, including simulated preset application, preservation of a previously patched port, and ordering. No MA-Net integration or hardware compatibility is implied.

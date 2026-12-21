@@ -30,7 +30,7 @@ it("rejects invalid values and preserves zero-based Art-Net and node identity", 
   change("Node name", "  ");
   click("Apply changes");
   change("Node name", " Stage B ");
-  change("Model", "Four");
+  change("Model", "grandMA2 NPU");
   change("sACN universe", "0");
   expect(screen.getByRole("alert").textContent).toContain("Port 3");
   click("Apply changes");
@@ -41,7 +41,7 @@ it("rejects invalid values and preserves zero-based Art-Net and node identity", 
   change("Art-Net Port-Address", "0");
   click("Apply changes");
   expect(onApply).toHaveBeenCalledWith({
-    ...device, name: "Stage B", model: "Four",
+    ...device, name: "Stage B", model: "grandMA2 NPU",
     ports: [{ number: 3, direction: "output", binding: { kind: "artnet", portAddress: 0 } }],
   });
 });
@@ -53,8 +53,21 @@ it("clears non-output bindings and allocates unused port numbers", () => {
   click("Add port");
   click("Apply changes");
   expect(onApply.mock.calls[0]![0].ports).toEqual([
-    { number: 3, direction: "input" }, { number: 1, direction: "unknown" },
+    { number: 1, direction: "unknown" }, { number: 3, direction: "input" },
   ]);
+});
+
+it("fills only missing physical port positions in numeric order and never overwrites a saved binding", () => {
+  const { onApply } = setup();
+  change("Model", "grandMA3 processing unit L");
+  click("Add missing preset ports");
+  const groups = screen.getAllByRole("group").map(group => group.querySelector("legend")?.textContent);
+  expect(groups).toEqual(["P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8"]);
+  click("Apply changes");
+  expect(onApply.mock.calls[0]![0].ports[2]).toEqual({
+    number: 3, direction: "output", binding: { kind: "sacn", universe: 10 },
+  });
+  expect(onApply.mock.calls[0]![0].ports[0]).toEqual({ number: 1, direction: "unknown" });
 });
 
 it("switches inspectors and confirms node removal", () => {

@@ -12,6 +12,14 @@ This is a planning matrix, not an assertion of shipped functionality. No live ha
 | sACN sources | Automatic IPv4 unicast reception on 0.0.0.0:5568, optional capture multicast joins | First active source, independent capture range | Windows local UDP simulation received 300 full universes in a four-second recording. Physical hardware and multicast capacity unverified. |
 | sACN recall | No discovery | Explicitly armed IPv4 unicast or multicast data and stream termination, priority 0–200 | Packet fixtures and simulated timed sender only. No physical output tests. |
 
+## Plot-only presets
+
+The node editor offers Generic, NETRON EP2, grandMA2 NPU and grandMA3 processing unit M/L/XL as offline drawing choices. The preset can fill missing numbered port positions without assuming direction, universe, device discovery, MA-Net support, or changing an existing binding. Manual additions remain possible, and existing imported model names are retained.
+
+- [NETRON EP2](https://www.obsidiancontrol.com/products/ep2): two DMX ports.
+- [grandMA2 NPU](https://help.malighting.com/grandMA2/en/help/key_so_what_is_the_network_processing_unit_npu.html): eight DMX ports.
+- [grandMA3 processing unit M/L/XL](https://help2.malighting.com/grandMA3/2.1/HTML/key_pu_technical_data.html): eight DMX outputs per unit. This preset does not model the separate input or system protocol.
+
 ## Evidence links
 - Art-Net official specification: https://art-net.org.uk/art-net-specification/
 - Art-Net resources: https://art-net.org.uk/technical-resources/
