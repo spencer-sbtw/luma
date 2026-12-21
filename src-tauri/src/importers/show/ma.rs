@@ -36,7 +36,7 @@ fn positive_id(node: Node<'_, '_>, key: &str) -> Option<u32> {
 }
 
 fn layer_fixture(node: Node<'_, '_>, out: &mut Show) -> Result<(), &'static str> {
-    if out.fixtures.len() >= 256 {
+    if out.fixtures.len() >= crate::MAX_FIXTURES {
         return Err(LIMIT);
     }
     let mut fixture = Fixture {
@@ -300,6 +300,24 @@ mod tests {
             .warnings
             .iter()
             .any(|warning| warning.contains("sections were skipped")));
+    }
+
+    #[test]
+    fn accepts_large_patch_and_rejects_over_limit() {
+        let body = |count| {
+            let fixtures = (1..=count).map(|n| format!(
+                r#"<Fixture fixture_id="{n}"><SubFixture><Patch><Address>{n}</Address></Patch></SubFixture></Fixture>"#,
+            )).collect::<String>();
+            format!("<Layer>{fixtures}</Layer>")
+        };
+        let show = sample(&body(505)).unwrap();
+        assert_eq!(show.fixtures.len(), 505);
+        assert_eq!(show.fixtures.last().unwrap().address, 505);
+        assert_eq!(
+            sample(&body(crate::MAX_FIXTURES)).unwrap().fixtures.len(),
+            crate::MAX_FIXTURES
+        );
+        assert_eq!(sample(&body(crate::MAX_FIXTURES + 1)).err(), Some(LIMIT));
     }
 
     fn profile(channels: &str) -> Result<Show, &'static str> {

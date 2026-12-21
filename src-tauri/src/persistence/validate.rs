@@ -5,7 +5,6 @@ const MAX_ASSETS: usize = 32;
 const MAX_PAGES: usize = 512;
 const MAX_TYPES: usize = 512;
 const MAX_MODES: usize = 512;
-const MAX_FIXTURES: usize = 256;
 const MAX_DEVICES: usize = 512;
 const MAX_PLACEMENTS: usize = 768;
 const MAX_ASSOCIATIONS: usize = 8192;
@@ -43,7 +42,7 @@ pub fn validate_project(
     );
     check_limit(
         &project.fixtures.len(),
-        MAX_FIXTURES,
+        crate::MAX_FIXTURES,
         "fixtures",
         &mut issues,
     );

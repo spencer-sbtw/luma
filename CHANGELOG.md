@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Increase the bounded fixture capacity from 256 to 512 across import, saved projects and the browser venue view.
+
 - Open a receive-only sACN preview beside the fixture patch and inspect slots by universe, including unpatched universes.
 
 - Select offline node models from presets, optionally fill missing physical ports, and see ports in ascending order.

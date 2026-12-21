@@ -4,7 +4,7 @@
 
 - Reproduced the structural mismatch by inspecting a private grandMA2 export locally: its namespaced MA root contains direct Layer elements, which the importer previously skipped. No production fixture data is included.
 - Both direct and wrapped layers now use the same bounded, namespaced fixture parser. Added a synthetic regression for mixed layout, fixture identity and universe boundaries, and kept the existing wrapped-layout test.
-- The real export exceeds the existing 256-fixture preview limit. Full import is still not verified; the parser, preview, and UI limits need a separate coordinated change.
+- The original 256-fixture limit blocked the real export. See the approved capacity follow-up below for the local verification and remaining unresolved rows.
 - The local Continue agent hit an Ollama malformed-tool-call error before editing. The focused parser change was prepared directly instead. On the Surface, Cargo and locked npm dependencies were installed. The actual MA2 parser passed all four tests in an isolated Rust harness; npm run check passed 159 frontend tests plus lint, type check, and build. The GNU toolchain plus user-local MSYS2 binutils later passed the complete 41-test Rust library suite without desktop features. The MSVC installer requires Windows administrator approval.
 
 ## #2: local web remote sign-in
@@ -49,3 +49,9 @@
 - Added a desktop sACN preview tab and View-menu toggle with a universe field and previous/next buttons. It shows fresh DMX slot values, leaves absent slots unknown, and clears stale data.
 - The preview reuses the existing receiver and only prioritizes its universe while visible. Closing the pane restores the original patch subscription and the 16-universe monitoring budget stays in effect. Recording and playback stay desktop-only as in #4.
 - Verified: 174 frontend tests plus lint, type check and web build, 44 offline Rust library tests, and synthetic UI checks for expiry and subscription changes. No packets sent to live equipment. The offline Windows GNU debug executable build also succeeded (src-tauri/target/debug/luma.exe). It was not launched; a native GUI and physical hardware were not tested.
+
+## #1 follow-up: 512-fixture capacity
+
+- Raised the common fixture bound across native show import, project validation, browser venue markers, frontend schemas, and the project contract. Other resource limits and address validation are unchanged.
+- Verified the supplied MA2 export read-only through the real Rust preview entry point: 505 rows, including 456 simple supported patch addresses and 49 unresolved addresses. The 49 still show for review rather than being assigned guessed patches. No private show data or temporary probe was committed.
+- Synthetic tests applied 505 fixtures in the frontend, saved and reopened a 512-fixture bundle, and verified that excess fixtures are rejected. The full frontend gate passed 175 tests, the offline Rust library suite passed 46, and the Windows GNU debug build succeeded. No GUI or lighting hardware was exercised.

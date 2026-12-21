@@ -199,7 +199,7 @@
         "pdfAssets": { "type": "array", "items": { "$ref": "#/$defs/pdfAsset" }, "maxItems": 32 },
         "pages": { "type": "array", "items": { "$ref": "#/$defs/page" }, "maxItems": 512 },
         "fixtureTypes": { "type": "array", "items": { "$ref": "#/$defs/fixtureType" }, "maxItems": 512 },
-        "fixtures": { "type": "array", "items": { "$ref": "#/$defs/fixture" }, "maxItems": 256 },
+        "fixtures": { "type": "array", "items": { "$ref": "#/$defs/fixture" }, "maxItems": 512 },
         "devices": { "type": "array", "items": { "$ref": "#/$defs/device" }, "maxItems": 512 },
         "placements": { "type": "array", "items": { "$ref": "#/$defs/placement" }, "maxItems": 768 },
         "associations": { "type": "array", "items": { "$ref": "#/$defs/association" }, "maxItems": 8192 }

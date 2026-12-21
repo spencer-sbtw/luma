@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { fixtureAttributeV1Schema, placementV1Schema, planPageV1Schema, projectIdSchema } from "./project";
 import { framesSchema } from "./frames";
-import type { Fixture, Profile } from "./fixtures";
+import { maxFixtures, type Fixture, type Profile } from "./fixtures";
 
 const position = z.number().finite().min(0).max(100);
 const entity = z.object({ id: projectIdSchema, name: z.string().max(512), x: position, y: position });
@@ -10,7 +10,7 @@ export const browserVenueSchema = z.object({
     universe: z.int().min(1).max(63999), address: z.int().min(1).max(512),
     footprint: z.int().min(1).max(512).nullable(),
     channels: z.partialRecord(fixtureAttributeV1Schema, z.int().min(1).max(512)),
-  })).max(256),
+  })).max(maxFixtures),
   devices: z.array(entity.extend({ detail: z.string().max(1024).nullable() })).max(512),
   page: planPageV1Schema.nullable(),
   placements: z.array(placementV1Schema).max(768),

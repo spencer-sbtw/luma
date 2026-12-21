@@ -55,7 +55,7 @@ struct PlotMarker {
 
 #[tauri::command]
 fn publish_plot_v1(state: State<'_, Plot>, layout: PlotLayout) -> Result<(), &'static str> {
-    if layout.markers.len() > 256
+    if layout.markers.len() > luma::MAX_FIXTURES
         || layout.devices.len() > 512
         || layout.placements.len() > 768
         || layout.page.as_ref().is_some_and(|page| {

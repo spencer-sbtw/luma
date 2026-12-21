@@ -92,7 +92,7 @@ fn profile(bytes: &[u8], key: &str, budget: &mut u64, out: &mut Show) -> Result<
 }
 fn validate(out: &Show) -> Result<(), &'static str> {
     if out.profiles.len() > 512
-        || out.fixtures.len() > 256
+        || out.fixtures.len() > crate::MAX_FIXTURES
         || out.warnings.len() > 512
         || out
             .profiles

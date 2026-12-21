@@ -9,7 +9,7 @@ Open **Scenes → Browser access** to find the local URL and token. The [scene a
 ## Try the fixture view
 
 1. Enter a name, choose a generic profile and mode, and compare the displayed channel order with the fixture manual. Enter the sACN universe (1–63999) and first DMX slot (1–512). Use **Add fixture**. The editor checks for overlapping footprints and invalid addresses. Use **+ New** for the next fixture.
-2. Drag a marker or focus it and use the arrow keys. Select the fixture to edit its patch without changing its position. The surface is a relative layout with up to 256 fixtures. It has no physical scale or cable information.
+2. Drag a marker or focus it and use the arrow keys. Select the fixture to edit its patch without changing its position. The surface is a relative layout with up to 512 fixtures. It has no physical scale or cable information.
 3. Luma automatically listens for unicast sACN on all local IPv4 interfaces (`0.0.0.0:5568`), including with an empty patch. Send to the computer’s receiving IPv4 address. The lowest 16 distinct patched universes update automatically. Bind and read failures retry every two seconds. Close Luma to stop reception.
 
 The first active source per universe supplies the display. There is no priority merging, multicast, preview or synchronised playback. A marker reads **Missing** before data or after termination, **Partial** for short frames and **Stale** after 2.5 seconds. The percentage shows master intensity or peak RGB when a mode lacks a master. White and amber are approximated on screen. The monitor never sends DMX. Scene playback requires explicit output arming and a separate play request.

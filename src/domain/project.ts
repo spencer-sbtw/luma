@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { maxFixtures } from "./fixtures";
 
 export const projectIdSchema = z.string().regex(
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
@@ -101,7 +102,7 @@ const projectShape = {
   pdfAssets: z.array(pdfAssetV1Schema).max(32),
   pages: z.array(planPageV1Schema).max(512),
   fixtureTypes: z.array(fixtureTypeV1Schema).max(512),
-  fixtures: z.array(fixtureV1Schema).max(256),
+  fixtures: z.array(fixtureV1Schema).max(maxFixtures),
   devices: z.array(deviceV1Schema).max(512),
   placements: z.array(placementV1Schema).max(768),
   associations: z.array(logicalAssociationV1Schema).max(8192),

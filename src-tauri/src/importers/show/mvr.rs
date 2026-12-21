@@ -29,7 +29,7 @@ pub(super) fn parse(bytes: &[u8], budget: &mut u64, out: &mut Show) -> Result<()
         .ok_or(INVALID)?;
     let mut keys = BTreeSet::new();
     for node in layers.descendants().filter(|n| n.has_tag_name("Fixture")) {
-        if out.fixtures.len() >= 256 {
+        if out.fixtures.len() >= crate::MAX_FIXTURES {
             return Err(LIMIT);
         }
         let field = |name: &str| {

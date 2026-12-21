@@ -67,6 +67,49 @@ fn restores_latest_local_project_but_ignores_export_and_bad_preferences() {
 }
 
 #[test]
+fn large_fixture_projects_round_trip_without_truncation() {
+    let mut project = empty_project();
+    project.fixture_types.push(FixtureTypeV1 {
+        id: "test".into(),
+        name: "Test fixture".into(),
+        modes: vec![FixtureModeV1 {
+            id: "test".into(),
+            name: "Dimmer".into(),
+            footprint: 1,
+            channels: HashMap::new(),
+        }],
+    });
+    for index in 0..crate::MAX_FIXTURES {
+        project.fixtures.push(FixtureV1 {
+            id: id(index as u32 + 2),
+            name: format!("Fixture {}", index + 1),
+            type_id: "test".into(),
+            mode_id: "test".into(),
+            patch_breaks: vec![],
+        });
+    }
+    let dir = temp_dir("large-fixture-bundle");
+    let path = dir.join("Large.luma");
+    let store = ProjectStore::default();
+    store.save_to(&path, &project, true).unwrap();
+    assert_eq!(
+        store.open(&path).unwrap().fixtures.len(),
+        crate::MAX_FIXTURES
+    );
+    project.fixtures.push(FixtureV1 {
+        id: id(10240),
+        ..project.fixtures[0].clone()
+    });
+    assert!(store.save_to(&path, &project, true).is_err());
+    assert_eq!(
+        store.open(&path).unwrap().fixtures.len(),
+        crate::MAX_FIXTURES
+    );
+    fs::remove_file(path).unwrap();
+    fs::remove_dir(dir).unwrap();
+}
+
+#[test]
 fn shared_project_example_matches_the_native_contract() {
     let example: ProjectManifestV1 =
         serde_json::from_str(include_str!("../../../contracts/project-v1.example.json")).unwrap();

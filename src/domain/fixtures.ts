@@ -43,7 +43,7 @@ export const profiles: readonly Profile[] = [
   ] },
 ];
 
-export const maxFixtures = 256;
+export const maxFixtures = 512;
 export const maxUniverse = 63999;
 const slots = 512;
 
