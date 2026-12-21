@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   sceneRequest, webAccess, webSignInLink, type SceneAction, type SceneState, type WebAccess,
 } from "../../shared/scenes";
@@ -131,7 +131,7 @@ export function SceneConsole({ onPhase }: Props) {
           if (window.confirm(`Arm live sACN to ${destination} at priority ${priority}? Only the desktop can start output.`))
             void run({ op: "arm", destination, priority });
         }}>
-          <label>Destination<input name="destination" required placeholder="IPv4 or multicast" /></label>
+          <label>Destination<input name="destination" defaultValue="multicast" required placeholder="IPv4 or multicast" /></label>
           <label>Priority<input type="number" name="priority" min="0" max="200" defaultValue="100" required /></label>
           <button disabled={!idle}>Arm output</button>
         </form>
@@ -147,13 +147,13 @@ export function SceneConsole({ onPhase }: Props) {
           setError("Enter a scene name and keep the last universe at or below 63999.");
           return;
         }
-        void run({ op: "record", name, first, count, multicast: data.has("multicast"), seconds: Number(data.get("seconds")) });
+        void run({ op: "record", name, first, count, multicast: !data.has("unicastOnly"), seconds: Number(data.get("seconds")) });
       }}>
         <label>Scene name<input name="name" required /></label>
         <label>First universe<input type="number" name="first" min="1" max="63999" defaultValue="1" required /></label>
         <label>Count<input type="number" name="count" min="1" max="512" defaultValue="300" required /></label>
         <label>Seconds<input type="number" name="seconds" min="1" max="60" defaultValue="10" required /></label>
-        <label><input type="checkbox" name="multicast" /> Multicast</label>
+        <label><input type="checkbox" name="unicastOnly" /> Unicast only</label>
         <button disabled={!idle}>Record</button>
       </form>
       <div>

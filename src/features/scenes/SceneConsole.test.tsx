@@ -1,4 +1,4 @@
-﻿// @vitest-environment jsdom
+// @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { SceneConsole } from "./SceneConsole";
@@ -23,20 +23,21 @@ it("keeps a hidden desktop console's failed status out of the accessible workspa
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it("requires confirmation for arming and records the requested range", async () => {
+it.each([false, true])("keeps arming confirmation and records with unicast-only=%s", async unicastOnly => {
   vi.mocked(invoke).mockImplementation(async cmd => cmd === "web_info_v1" ? { url: "example", token: "secret" } : snapshot);
   const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
   render(<SceneConsole />);
   fireEvent.click(await screen.findByText("Configure live output"));
-  fireEvent.change(screen.getByLabelText("Destination"), { target: { value: "multicast" } });
+  expect(screen.getByLabelText("Destination")).toHaveProperty("value", "multicast");
   fireEvent.click(screen.getByText("Arm output"));
-  expect(confirm).toHaveBeenCalledOnce();
+  expect(confirm).toHaveBeenCalledExactlyOnceWith("Arm live sACN to multicast at priority 100? Only the desktop can start output.");
   expect(invoke).not.toHaveBeenCalledWith("scene_v1", { action: expect.objectContaining({ op: "arm" }) });
   expect(screen.queryByText("secret")).toBeNull();
   fireEvent.change(screen.getByLabelText("Scene name"), { target: { value: "Intro" } });
+  if (unicastOnly) fireEvent.click(screen.getByLabelText("Unicast only"));
   fireEvent.click(screen.getByText("Record"));
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("scene_v1", { action: {
-    op: "record", name: "Intro", first: 1, count: 300, seconds: 10, multicast: false,
+    op: "record", name: "Intro", first: 1, count: 300, seconds: 10, multicast: !unicastOnly,
   } }));
 });
 

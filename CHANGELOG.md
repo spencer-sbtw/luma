@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Scene recording listens for multicast and unicast by default, with an explicit unicast-only option. Live playback also prefills multicast but still requires arming and confirmation.
+
 - List active sACN senders per preview universe, show the highest-priority source automatically, or pin a sender in the preview without affecting recording.
 
 - Browse an offline Open Fixture Library snapshot to add a manufacturer fixture mode to your project without an MA2 file.
