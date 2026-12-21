@@ -1,6 +1,6 @@
 ﻿import { useEffect, useRef, useState } from "react";
 import {
-  connectFromLink, sceneRequest, webAccess, webSignInLink, type SceneAction, type SceneState, type WebAccess,
+  sceneRequest, webAccess, webSignInLink, type SceneAction, type SceneState, type WebAccess,
 } from "../../shared/scenes";
 import "./scenes.css";
 
@@ -24,7 +24,7 @@ function Access() {
       <button onClick={() => void webSignInLink().then(copy, () => setMessage("Sign-in link unavailable."))}>
         Copy sign-in link
       </button>
-      <p>Anyone with browser access can control armed output and delete scenes.</p>
+      <p>The browser follows the venue and live levels. Scene recording and playback stay on the desktop.</p>
       <div><code>{info.url}</code><button onClick={() => void copy(info.url)}>Copy URL</button></div>
       <div>{visible && <code>{info.token}</code>}
         <button onClick={() => reveal(!visible)}>{visible ? "Hide" : "Reveal"} token</button>
@@ -38,13 +38,10 @@ function Access() {
 const time = (ms: number) => (ms / 1000).toFixed(2) + " s";
 
 type Props = {
-  browser?: boolean;
-  onToken?: (token: string) => void;
   onPhase?: (phase: string) => void;
 };
 
-export function SceneConsole({ browser = false, onToken, onPhase }: Props) {
-  const [token, setToken] = useState("");
+export function SceneConsole({ onPhase }: Props) {
   const [state, setState] = useState<SceneState>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -53,27 +50,18 @@ export function SceneConsole({ browser = false, onToken, onPhase }: Props) {
   const [offset, seek] = useState(0);
   const [loop, repeat] = useState(false);
   const generation = useRef(0);
-  const connected = !browser || !!token;
-  const key = browser ? token : undefined;
   const phase = state?.phase === "idle" && state.armed ? "armed" : state?.phase;
   useEffect(() => {
-    if (!browser) return;
-    void connectFromLink().then(next => {
-      if (next) setToken(current => current || next);
-    }, () => setError("Could not use this link. Copy a new link on the Luma desktop or enter the token manually."));
-  }, [browser]);
-  useEffect(() => {
-    if (browser) onToken?.(phase && !offline ? token : "");
     if (phase) onPhase?.(offline ? "unknown" : phase);
-  }, [browser, phase, offline, token, onToken, onPhase]);
+  }, [phase, offline, onPhase]);
 
   useEffect(() => {
-    if (!connected || busy) return;
+    if (busy) return;
     const version = ++generation.current;
     let timer: number;
     async function refresh() {
       try {
-        const snapshot = await sceneRequest({ op: "status" }, key);
+        const snapshot = await sceneRequest({ op: "status" });
         if (version !== generation.current) return;
         setState(snapshot);
         setOffline(false);
@@ -85,7 +73,7 @@ export function SceneConsole({ browser = false, onToken, onPhase }: Props) {
     }
     void refresh();
     return () => { generation.current++; window.clearTimeout(timer); };
-  }, [connected, busy, key]);
+  }, [busy]);
 
   async function run(action: SceneAction) {
     if (busy) return;
@@ -93,7 +81,7 @@ export function SceneConsole({ browser = false, onToken, onPhase }: Props) {
     setBusy(true);
     setError("");
     try {
-      setState(await sceneRequest(action, key));
+      setState(await sceneRequest(action));
       setOffline(false);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -106,22 +94,10 @@ export function SceneConsole({ browser = false, onToken, onPhase }: Props) {
   const target = output ? output.destination + " at priority " + output.priority : "disarmed";
   const idle = state?.phase === "idle" && !offline && !busy;
   const feedback = error || state?.error;
-  return <section className={browser ? "scene-console standalone" : "scene-console"} aria-label="Scenes">
-    <div><h2>Scenes</h2><span>Session only</span>
-      {browser && connected && <button disabled={busy} onClick={() => {
-        setToken(""); setState(undefined); setOffline(false); setError(""); select(undefined);
-      }}>Disconnect</button>}
-    </div>
-    {!browser && <Access />}
-    {!connected && <form onSubmit={event => {
-      event.preventDefault();
-      setError("");
-      setToken(String(new FormData(event.currentTarget).get("token")).trim());
-    }}>
-      <label>Session token<input type="password" name="token" autoComplete="off" required /></label>
-      <button>Connect</button>
-    </form>}
-    {offline && <p role="alert">Status unavailable. Check the connection{browser && " and session token"}. Output may still be active.</p>}
+  return <section className="scene-console" aria-label="Scenes">
+    <div><h2>Scenes</h2><span>Session only</span></div>
+    <Access />
+    {offline && <p role="alert">Status unavailable. Check the connection. Output may still be active.</p>}
     {feedback && <p role="alert">{feedback}</p>}
     {state && <>
       <div className="scene-transport">
@@ -138,7 +114,7 @@ export function SceneConsole({ browser = false, onToken, onPhase }: Props) {
       <div><strong>Output {target}</strong>
         {output && <button disabled={busy} onClick={() => void run({ op: "disarm" })}>Disarm</button>}
       </div>
-      {!browser && !output && <details>
+      {!output && <details>
         <summary>Configure live output</summary>
         <form onSubmit={event => {
           event.preventDefault();
@@ -152,7 +128,7 @@ export function SceneConsole({ browser = false, onToken, onPhase }: Props) {
             setError("Enter a unicast IPv4 address or multicast.");
             return;
           }
-          if (window.confirm(`Arm live sACN to ${destination} at priority ${priority}? Browser clients will also be able to start output.`))
+          if (window.confirm(`Arm live sACN to ${destination} at priority ${priority}? Only the desktop can start output.`))
             void run({ op: "arm", destination, priority });
         }}>
           <label>Destination<input name="destination" required placeholder="IPv4 or multicast" /></label>

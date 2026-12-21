@@ -4,7 +4,7 @@ Luma is a desktop lighting network and plot editor in development. It opens on a
 
 ## Scene recorder and browser
 
-Open **Scenes → Browser access** to find the local URL and token. The [scene and API guide](docs/SCENES.md) covers recording, output priority, pause, looping, authorization and limitations. The browser shares the desktop scene engine and a read-only fixture plot. Recordings last until desktop exit.
+Open **Scenes → Browser access** to find the local URL and token. The [scene and API guide](docs/SCENES.md) covers recording, output priority, pause, looping, authorization and limitations. Scene recording and playback are desktop-only in the right sidebar; the browser is a read-only venue monitor. Recordings last until desktop exit.
 
 ## Try the fixture view
 
@@ -45,7 +45,7 @@ npm ci --ignore-scripts
 npm run tauri -- dev
 ```
 
-The first build needs access to package registries. Development uses loopback port 1420. The desktop host supplies the project through IPC. The built-in browser console uses the desktop's HTTP server. Vite alone has no scene API. For a local executable with embedded assets, run `npm run tauri -- build --no-bundle -- --locked`. Disconnect networking and launch `src-tauri/target/release/luma` (Windows adds `.exe`). Expect **Untitled project**, **sACN Listening** when UDP 5568 is available, and **Stage left** with four ports under **View → Simulated nodes**.
+The first build needs access to package registries. Development uses loopback port 1420. The desktop host supplies the project through IPC. The built-in browser console uses the desktop's HTTP server. Vite alone has no desktop monitor API. For a local executable with embedded assets, run `npm run tauri -- build --no-bundle -- --locked`. Disconnect networking and launch `src-tauri/target/release/luma` (Windows adds `.exe`). Expect **Untitled project**, **sACN Listening** when UDP 5568 is available, and **Stage left** with four ports under **View → Simulated nodes**.
 
 ## Verification
 

@@ -18,7 +18,13 @@ pub struct WebHost {
 
 type Assets = dyn Fn(&str) -> Option<(String, Vec<u8>)> + Send + Sync;
 type Plan = dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync;
-type Scenes = dyn Fn(Value) -> Result<Value, String> + Send + Sync;
+pub enum MonitorRoute {
+    Plot,
+    Levels,
+    Venue,
+}
+
+type Monitor = dyn Fn(MonitorRoute) -> Result<Value, String> + Send + Sync;
 type Tickets = Arc<Mutex<Option<SignInTicket>>>;
 
 struct SignInTicket {
@@ -32,7 +38,7 @@ struct Server {
     tickets: Tickets,
     assets: Box<Assets>,
     plan: Box<Plan>,
-    scenes: Box<Scenes>,
+    monitor: Box<Monitor>,
 }
 
 fn random_token() -> Result<String, &'static str> {
@@ -59,7 +65,7 @@ impl WebHost {
 
     pub fn start(
         assets: impl Fn(&str) -> Option<(String, Vec<u8>)> + Send + Sync + 'static,
-        scenes: impl Fn(Value) -> Result<Value, String> + Send + Sync + 'static,
+        monitor: impl Fn(MonitorRoute) -> Result<Value, String> + Send + Sync + 'static,
         plan: impl Fn(&str) -> Option<Vec<u8>> + Send + Sync + 'static,
     ) -> Result<Self, String> {
         let token = random_token()?;
@@ -79,7 +85,7 @@ impl WebHost {
             tickets: tickets.clone(),
             assets: Box::new(assets),
             plan: Box::new(plan),
-            scenes: Box::new(scenes),
+            monitor: Box::new(monitor),
         });
         let lifetime = Arc::new(());
         let listener = Arc::new(listener);
@@ -111,7 +117,6 @@ impl WebHost {
 }
 
 const MAX_HEADER: usize = 8192;
-const MAX_BODY: usize = 16384;
 type Failure = (&'static str, &'static str);
 const INVALID: Failure = ("400 Bad Request", "Invalid request");
 const DENIED: Failure = ("403 Forbidden", "Access denied");
@@ -135,8 +140,8 @@ impl Server {
         stream.write_all(&body)
     }
 
-    fn dispatch(&self, action: Value) -> (&'static str, String, Vec<u8>) {
-        let (status, data) = match (self.scenes)(action) {
+    fn dispatch(&self, route: MonitorRoute) -> (&'static str, String, Vec<u8>) {
+        let (status, data) = match (self.monitor)(route) {
             Ok(value) => ("200 OK", value),
             Err(error) => ("400 Bad Request", json!({"error":error})),
         };
@@ -265,49 +270,16 @@ impl Server {
                     .ok_or(MISSING);
             }
             if path == "/api/v1/plot" {
-                return Ok(self.dispatch(json!({"op":"plot"})));
+                return Ok(self.dispatch(MonitorRoute::Plot));
             }
             if path == "/api/v1/levels" {
-                return Ok(self.dispatch(json!({"op":"levels"})));
+                return Ok(self.dispatch(MonitorRoute::Levels));
             }
             if path == "/api/v1/venue" {
-                return Ok(self.dispatch(json!({"op":"venue"})));
+                return Ok(self.dispatch(MonitorRoute::Venue));
             }
         }
-        if method != "POST" || path != "/api/v1/scenes" {
-            return Err(MISSING);
-        }
-        let content_type = headers
-            .get("content-type")
-            .ok_or(INVALID)?
-            .split(';')
-            .next()
-            .ok_or(INVALID)?;
-        if !content_type.trim().eq_ignore_ascii_case("application/json") {
-            return Err(INVALID);
-        }
-        let len = headers
-            .get("content-length")
-            .ok_or(INVALID)?
-            .parse::<usize>()
-            .map_err(|_| INVALID)?;
-        if len > MAX_BODY {
-            return Err(("413 Content Too Large", "Request too large"));
-        }
-        let mut body = vec![0; len];
-        let mut remaining = body.as_mut_slice();
-        while !remaining.is_empty() {
-            if Instant::now() > deadline {
-                return Err(INVALID);
-            }
-            let n = reader.read(remaining).map_err(|_| INVALID)?;
-            if n == 0 {
-                return Err(INVALID);
-            }
-            remaining = &mut remaining[n..];
-        }
-        let action = serde_json::from_slice(&body).map_err(|_| INVALID)?;
-        Ok(self.dispatch(action))
+        Err(MISSING)
     }
 }
 
@@ -322,7 +294,13 @@ mod tests {
             bearer: "Bearer test".into(),
             tickets: Tickets::default(),
             assets: Box::new(|name| Some(("text/html".into(), name.as_bytes().to_vec()))),
-            scenes: Box::new(Ok),
+            monitor: Box::new(|route| {
+                Ok(json!({"op": match route {
+                    MonitorRoute::Plot => "plot",
+                    MonitorRoute::Levels => "levels",
+                    MonitorRoute::Venue => "venue",
+                }}))
+            }),
             plan: Box::new(|id| {
                 (id == "00000000-0000-4000-8000-000000000001").then(|| b"%PDF-1.7".to_vec())
             }),
@@ -330,9 +308,18 @@ mod tests {
     }
 
     #[test]
-    fn only_authorized_same_origin_commands_are_dispatched() {
+    fn only_authorized_same_origin_monitor_reads_are_dispatched() {
         let s = server();
-        assert_eq!(s.handle(REQUEST.as_bytes()).unwrap().2, b"{}");
+        assert_eq!(s.handle(REQUEST.as_bytes()).unwrap_err(), MISSING);
+        for op in [
+            "record", "play", "pause", "stop", "arm", "disarm", "delete", "status", "resume",
+        ] {
+            let body = json!({"op":op}).to_string();
+            let request = REQUEST
+                .replace("Length: 2", &format!("Length: {}", body.len()))
+                .replace("{}", &body);
+            assert_eq!(s.handle(request.as_bytes()).unwrap_err(), MISSING);
+        }
         let plot = "GET /api/v1/plot HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nAuthorization: Bearer test\r\n\r\n";
         assert_eq!(s.handle(plot.as_bytes()).unwrap().2, br#"{"op":"plot"}"#);
         assert!(s

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import { MonitorPlot } from "./Browser";
+import { Browser, MonitorPlot } from "./Browser";
 import type { PdfPlanPlotProps } from "../features/plot/pdfPlanTypes";
 
 vi.mock("../features/plot/PdfPlanPlot", () => ({
@@ -49,6 +49,22 @@ it("mirrors an active PDF with fixture and node placements and reuses it between
   expect(fetch).toHaveBeenCalledWith("/api/v1/plan/" + assetId, expect.objectContaining({
     headers: { Authorization: "Bearer local-test" }, redirect: "error",
   }));
+});
+
+it("does not display or call scene controls when a browser signs in", async () => {
+  const fetch = vi.fn(async (path: string) => {
+    if (path === "/api/v1/levels") return Response.json({ revision: 1, frames: [] });
+    return Response.json({ revision: 1, layout: { markers: fixtures, devices, page: null, placements: [] } });
+  });
+  vi.stubGlobal("fetch", fetch);
+  render(<Browser />);
+  fireEvent.change(screen.getByLabelText("Session token"), { target: { value: "test-token" } });
+  fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+  expect(await screen.findByRole("button", { name: /Test light/ })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /record|play live|arm output/i })).toBeNull();
+  expect(fetch.mock.calls.map(([path]) => path)).not.toContain("/api/v1/scenes");
+  fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+  expect(screen.queryByRole("button", { name: /Test light/ })).toBeNull();
 });
 
 it("keeps named fixtures with unknown modes and nodes visible on the fallback grid", async () => {

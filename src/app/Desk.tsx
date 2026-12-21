@@ -64,6 +64,8 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
   const [projectMessage, setProjectMessage] = useState("");
   const [projectError, setProjectError] = useState("");
   const [showPatch, setShowPatch] = useState(true);
+  const [sidebar, setSidebar] = useState<"patch" | "scenes">("patch");
+  function showScenes() { setShowPatch(true); setSidebar("scenes"); }
   const dialog = useRef<HTMLDialogElement>(null);
   const [scenePhase, setScenePhase] = useState("idle");
   const [panel, setPanel] = useState("");
@@ -73,6 +75,7 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
   }
   function editPatch(create: boolean) {
     if (create || selectedDevice) onSelect(null);
+    setSidebar("patch");
     setShowPatch(true);
     requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".patch-editor input")?.focus());
   }
@@ -83,6 +86,7 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
   function selectMarker(id: string | null) {
     onSelect(id);
     if (id && project.devices.some(device => device.id === id)) {
+      setSidebar("patch");
       setShowPatch(true);
       const placement = project.placements.find(item => item.target.kind === "device" && item.target.id === id);
       if (placement) setSelectedPageId(placement.pageId);
@@ -92,6 +96,7 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
   const selectedPage = project.pages.find(page => page.id === selectedPageId) ?? project.pages[0] ?? null;
 
   const nodes = usePlanNodes(project, setProject, selectedPage?.id, id => {
+    setSidebar("patch");
     setShowPatch(true);
     onSelect(id);
   }, setProjectError);
@@ -396,7 +401,7 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
           ] },
           { label: "View", items: [
             { label: showPatch ? "Hide patch editor" : "Show patch editor", run: () => setShowPatch(!showPatch) },
-            { label: "Scenes & web access", run: () => inspect("Scenes") },
+            { label: "Scenes & web access", run: showScenes },
             { label: "Offline nodes", run: () => inspect("Offline nodes") },
             { label: "Simulated nodes", run: () => inspect("Simulated nodes") },
             { label: "Release notes", run: () => inspect("Release notes") },
@@ -406,7 +411,7 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
           { label: "MA2 XML / MVR / GDTF…", run: () => inspect("Show import") },
           { label: "dmXLAN…", run: () => inspect("Offline nodes") },
         ]} />
-        <button className="scene-open" data-active={scenePhase !== "idle"} onClick={() => inspect("Scenes")}>
+        <button className="scene-open" data-active={scenePhase !== "idle"} onClick={showScenes}>
           {scenePhase === "idle" ? "Scenes" : scenePhase}
         </button>
         <h1 title={project.name}>{project.name}</h1>
@@ -441,7 +446,13 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
               <FixturePlot devices={nodes.plotted} onMoveDevices={nodes.move} {...editor} onChange={onChange} frames={monitor.frames} library={library} />
             )}
           </div>
-          <aside hidden={!showPatch} id="patch-editor" className="side-editor" aria-label="Patch editor">
+          <aside hidden={!showPatch} id="patch-editor" className="side-editor" aria-label="Fixture patch and scenes">
+            <div className="side-view-tabs" role="group" aria-label="Sidebar view">
+              <button aria-pressed={sidebar === "patch"} onClick={() => setSidebar("patch")}>Fixture patch</button>
+              <button aria-pressed={sidebar === "scenes"} onClick={showScenes}>Scenes</button>
+            </div>
+            <div hidden={sidebar !== "scenes"}><SceneConsole onPhase={setScenePhase} /></div>
+            <div hidden={sidebar !== "patch"}>
             {selectedDevice && <NodeEditor device={selectedDevice} devices={project.devices}
               draft={nodes.drafts.get(selectedDevice.id)} onDraft={value => nodes.changeDraft(selectedDevice.id, value)}
               ip={nodes.sources.find(node => node.id === selectedId)?.ip}
@@ -450,13 +461,13 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
             <div hidden={!!selectedDevice}>
               <PatchEditor key={project.id} {...editor} library={library} />
             </div>
+            </div>
           </aside>
         </div>
         <dialog ref={dialog} aria-label={panel} className="workflow">
           <div className="dialog-bar"><strong>{panel}</strong>
             <button onClick={() => dialog.current?.close()}>Close</button>
           </div>
-          <div hidden={panel !== "Scenes"}><SceneConsole onPhase={setScenePhase} /></div>
           <div hidden={panel !== "Show import"}>
             {chooseShow && <ShowImportPanel choose={chooseShow} onImport={addShow} />}
           </div>

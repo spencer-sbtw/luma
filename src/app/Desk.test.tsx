@@ -62,6 +62,20 @@ function setup() {
   return input;
 }
 
+it("opens desktop scenes beside the fixture patch without a modal", () => {
+  setup();
+  const sidebar = screen.getByRole("complementary", { name: "Fixture patch and scenes" });
+  const scenesTab = screen.getAllByRole("button", { name: "Scenes" }).find(button => sidebar.contains(button));
+  expect(scenesTab).toBeTruthy();
+  fireEvent.click(scenesTab!);
+  expect(screen.getByRole("region", { name: "Scenes" })).toBeTruthy();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Apply changes" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Fixture patch" }));
+  expect(screen.getByRole("button", { name: "Apply changes" })).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "Scenes" })).toBeNull();
+});
+
 it("automatically listens on all interfaces and follows the patch", async () => {
   const input = setup();
   await screen.findByText("50%");

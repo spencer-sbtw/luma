@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { browserFixtures, venueLevelsSchema, venueSnapshotSchema, type BrowserVenue } from "../domain/browserVenue";
 import type { Frame } from "../domain/frames";
-import { SceneConsole } from "../features/scenes/SceneConsole";
+import { connectFromLink } from "../shared/scenes";
+import "../features/scenes/scenes.css";
 import { FixturePlot } from "../features/plot/FixturePlot";
 import { PdfPlanPlot } from "../features/plot/PdfPlanPlot";
 
-export function MonitorPlot({ token }: { token: string }) {
+export function MonitorPlot({ token, onDenied }: { token: string; onDenied?: () => void }) {
   const [plot, update] = useState<{ layout: BrowserVenue; frames: Frame[] }>();
   const [selectedId, onSelect] = useState<string | null>(null);
   const [unavailable, setUnavailable] = useState(false);
@@ -31,6 +32,7 @@ export function MonitorPlot({ token }: { token: string }) {
         headers: { Authorization: "Bearer " + token }, redirect: "error",
         cache: "no-store", signal: AbortSignal.any([abort.signal, AbortSignal.timeout(1500)]),
       });
+      if (!closed && (response.status === 401 || response.status === 403)) onDenied?.();
       if (!response.ok) throw new Error("Venue response unavailable.");
       return await response.json() as unknown;
     }
@@ -56,7 +58,7 @@ export function MonitorPlot({ token }: { token: string }) {
     }
     void refresh();
     return () => { closed = true; abort.abort(); window.clearTimeout(timer); };
-  }, [token]);
+  }, [token, onDenied]);
   const currentLayout = plot?.layout;
   const presentation = useMemo(() => currentLayout ? browserFixtures(currentLayout) : null, [currentLayout]);
   if (!plot || !presentation) return <p role="status">Waiting for desktop monitor.</p>;
@@ -76,9 +78,31 @@ export function MonitorPlot({ token }: { token: string }) {
 
 export function Browser() {
   const [token, setToken] = useState("");
+  const [error, setError] = useState("");
+  const deny = useCallback(() => {
+    setToken("");
+    setError("Access denied. Copy a new link on the desktop or enter the current session token.");
+  }, []);
+  useEffect(() => {
+    void connectFromLink().then(next => {
+      if (next) setToken(current => current || next);
+    }, () => setError("Could not use this link. Copy a new link or enter the token manually."));
+  }, []);
   return <>
-    <header><strong className="brand">Luma</strong><span>Local web console</span></header>
-    <SceneConsole browser onToken={setToken} />
-    {token && <div className="browser-plot"><MonitorPlot key={token} token={token} /></div>}
+    <header><strong className="brand">Luma</strong><span>Local venue monitor</span></header>
+    <section className="scene-console standalone" aria-label="Browser access">
+      {token ? <div><strong>Read-only venue monitor</strong>
+        <button onClick={() => { setToken(""); setError(""); }}>Disconnect</button>
+      </div> : <form onSubmit={event => {
+        event.preventDefault();
+        setError("");
+        setToken(String(new FormData(event.currentTarget).get("token")).trim());
+      }}>
+        <label>Session token<input type="password" name="token" autoComplete="off" required /></label>
+        <button>Connect</button>
+      </form>}
+      {error && <p role="alert">{error}</p>}
+    </section>
+    {token && <div className="browser-plot"><MonitorPlot key={token} token={token} onDenied={deny} /></div>}
   </>;
 }

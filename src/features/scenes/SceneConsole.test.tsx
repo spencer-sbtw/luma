@@ -40,28 +40,20 @@ it("requires confirmation for arming and records the requested range", async () 
   } }));
 });
 
-it("authenticates browser access and confirms playback at the selected offset", async () => {
-  const fetch = vi.fn(async () => Response.json({ ...snapshot, error: "Previous recording failed", armed: { destination: "multicast", priority: 100 } }));
+it("confirms desktop playback at the selected offset and does not send web requests", async () => {
+  const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
+  vi.mocked(invoke).mockResolvedValue({ ...snapshot, armed: { destination: "multicast", priority: 100 } });
   const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-  const onToken = vi.fn();
-  render(<SceneConsole browser onToken={onToken} />);
-  expect(fetch).not.toHaveBeenCalled();
-  fireEvent.change(screen.getByLabelText("Session token"), { target: { value: "example" } });
-  fireEvent.click(screen.getByText("Connect"));
+  render(<SceneConsole />);
   fireEvent.change(await screen.findByRole("combobox"), { target: { value: "9" } });
-  expect(onToken).toHaveBeenCalledWith("example");
-  expect(screen.getByRole("alert").textContent).toContain("Previous recording failed");
-  expect(screen.queryByText("Arm output")).toBeNull();
   fireEvent.change(screen.getByRole("slider"), { target: { value: "900" } });
   fireEvent.click(screen.getByText("Play live"));
-  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(invoke).not.toHaveBeenCalledWith("scene_v1", { action: expect.objectContaining({ op: "play" }) });
   confirm.mockReturnValue(true);
   fireEvent.click(screen.getByText("Play live"));
-  await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/v1/scenes", expect.objectContaining({
-    headers: expect.objectContaining({ Authorization: "Bearer example" }),
-    method: "POST", body: JSON.stringify({ op: "play", id: 9, offsetMs: 900, loop: false, destination: "multicast", priority: 100 }),
-  })));
-  fireEvent.click(screen.getByText("Disconnect"));
-  expect(onToken).toHaveBeenLastCalledWith("");
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("scene_v1", {
+    action: { op: "play", id: 9, offsetMs: 900, loop: false, destination: "multicast", priority: 100 },
+  }));
+  expect(fetch).not.toHaveBeenCalled();
 });

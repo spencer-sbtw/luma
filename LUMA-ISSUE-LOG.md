@@ -19,3 +19,9 @@
 - The local browser follows the selected desktop PDF page, renders existing placements read-only, and shows node and fixture positions on the fallback grid. Levels poll independently; the layout refreshes only when the desktop changes it. The legacy fixture/levels response remains available.
 - The current PDF is served only after the existing local authorization and a matching asset ID check, with a 32 MiB browser read limit. The desktop PDF limit is unchanged. Larger plans still need the desktop view.
 - Verified on the Surface: 43 offline Rust library tests, GNU desktop binary type-check, and the full frontend gate with 165 tests. Synthetic tests exercised authenticated routes and mocked browser rendering; no real venue files, GUI end-to-end playback, or hardware used.
+
+## #4: desktop-only scene controls
+
+- Moved recording, playback and local Browser access into the desktop sidebar beside Fixture patch. Existing desktop arming, destination checks and play confirmation were retained.
+- Replaced the browser scene console with venue sign-in and monitoring only. The HTTP server has a typed read-only monitor callback and rejects every scene action, even with a valid token. Local sign-in and venue/PDF access still work.
+- Verified: 43 offline Rust tests, Windows GNU desktop type-check, 166-test frontend gate and the six focused desktop tests including the added sidebar regression. Covered denied HTTP actions and mocked browser/desktop interactions, with no output sent to real lighting equipment.

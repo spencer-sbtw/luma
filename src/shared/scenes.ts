@@ -50,17 +50,6 @@ export async function connectFromLink() {
   return z.object({ token: z.string().regex(/^[a-f0-9]{64}$/) }).parse(data).token;
 }
 
-export async function sceneRequest(action: SceneAction, token?: string) {
-  if (token === undefined) return state.parse(await invoke("scene_v1", { action }));
-  if (action.op === "arm") throw new Error("Arm output on the desktop.");
-  const response = await fetch("/api/v1/scenes", {
-    method: "POST", redirect: "error", cache: "no-store",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify(action), signal: AbortSignal.timeout(8000),
-  });
-  if (response.status === 401 || response.status === 403) throw new Error("Access denied. Check the session token.");
-  const data: unknown = await response.json();
-  const failure = z.strictObject({ error: z.string() }).safeParse(data);
-  if (!response.ok || failure.success) throw new Error(failure.success ? failure.data.error : "Scene command failed.");
-  return state.parse(data);
+export async function sceneRequest(action: SceneAction) {
+  return state.parse(await invoke("scene_v1", { action }));
 }

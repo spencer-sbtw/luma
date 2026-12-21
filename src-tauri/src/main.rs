@@ -7,7 +7,7 @@ use luma::persistence::{
 };
 use luma::{
     scenes::{Action, Scenes},
-    web::WebHost,
+    web::{MonitorRoute, WebHost},
 };
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
@@ -388,21 +388,17 @@ fn main() {
             let assets=app.asset_resolver();
             let pdf_state = plot.clone();
             let host=WebHost::start(move |name|assets.get(name.to_owned()).map(|asset|(asset.mime_type,asset.bytes)),move |value|{
-                if value==json!({"op":"levels"}){
+                if matches!(value, MonitorRoute::Levels) {
                     let revision=plot.lock().map_err(|_|"Plot unavailable")?.revision;
                     return Ok(json!({"revision":revision,"frames":monitor.poll().map_err(|_|"Monitor unavailable")?}));
                 }
-                if value==json!({"op":"plot"}){
+                if matches!(value, MonitorRoute::Plot) {
                     let state=plot.lock().map_err(|_|"Plot unavailable")?;
                     let markers: Vec<_> = state.layout.markers.iter().filter(|m| m.footprint.is_some()).collect();
                     return Ok(json!({"markers":markers,"frames":monitor.poll().map_err(|_|"Monitor unavailable")?}));
                 }
-                if value==json!({"op":"venue"}){
-                    let state=plot.lock().map_err(|_|"Plot unavailable")?;
-                    return Ok(json!({"revision":state.revision,"layout":state.layout}));
-                }
-                let action=serde_json::from_value(value).map_err(|_|"Invalid scene command")?;
-                scenes.run(action,false)
+                let state=plot.lock().map_err(|_|"Plot unavailable")?;
+                Ok(json!({"revision":state.revision,"layout":state.layout}))
             }, move |asset_id| {
                 let state = pdf_state.lock().ok()?;
                 if state.layout.page.as_ref()?.asset_id != asset_id { return None; }
