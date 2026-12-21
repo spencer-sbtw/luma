@@ -11,7 +11,7 @@ import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import type { PdfPlanPlotProps, PlacementV1 } from "./pdfPlanTypes";
 import { usePdfRaster } from "./usePdfRaster";
 import { usePlotSelection } from "./usePlotSelection";
-import { clampZoom, screenToPlan } from "./planCoordinates";
+import { clampZoom, maximumZoom, minimumZoom, screenToPlan } from "./planCoordinates";
 import "./plot.css";
 import { fixtureMarkers, FixtureLight, FixtureDetails } from "./FixtureLight";
 
@@ -225,10 +225,10 @@ export function PdfPlanPlot({
                 onClick={() => onPageChange(pageOrder[currentPageOrder + 1]!)}>›</button>
             </div>
           )}
-          <button type="button" aria-label="Zoom out" disabled={zoom <= 0.5}
+          <button type="button" aria-label="Zoom out" disabled={zoom <= minimumZoom}
             onClick={() => changeZoom(zoom / 1.2)}>−</button>
           <span aria-live="polite">{Math.round(zoom * 100)}%</span>
-          <button type="button" aria-label="Zoom in" disabled={zoom >= 4}
+          <button type="button" aria-label="Zoom in" disabled={zoom >= maximumZoom}
             onClick={() => changeZoom(zoom * 1.2)}>+</button>
           <button type="button" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}>Fit</button>
         </div>

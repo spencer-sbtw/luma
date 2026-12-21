@@ -42,6 +42,7 @@ describe("canonical PDF page coordinates", () => {
       pageWidth: 10, pageHeight: 10, zoom: 1, panX: 0, panY: 0,
     })).toBeNull();
     expect(clampZoom(0.01)).toBe(0.5);
-    expect(clampZoom(100)).toBe(4);
+    expect(clampZoom(8)).toBe(8);
+    expect(clampZoom(100)).toBe(16);
   });
 });

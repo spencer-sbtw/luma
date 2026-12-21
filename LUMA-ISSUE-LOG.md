@@ -31,3 +31,9 @@
 - Startup used to construct a blank project after loading the workspace. The native store now remembers just the last successful local Open or Save path in a bounded per-user preference, not the project contents. Export does not change the remembered project.
 - Startup uses the regular bundle validator and restores the saved fixture patch and first page. Missing or invalid files fall back to a usable blank workspace with an explanation. Explicit smoke-test builds skip auto-restore.
 - Verified with 44 offline Rust tests, the Windows GNU desktop binary type-check, and 169 frontend tests plus lint, type check and web build. Tests used synthetic projects and mocked UI; no private project was opened.
+
+## #6: higher PDF zoom
+
+- Both the PDF coordinate helper and the Zoom in button stopped at 400%, even though the app already rerasterized the visible region.
+- They now share the 1600% ceiling. The visible crop still rerenders at the available display resolution under the existing 16-megapixel and 8192-pixel edge bounds. Vector art can use the extra detail; zoom cannot recover pixels missing in a scan.
+- The full frontend gate passed with 170 tests, including a synthetic 1600% panned 4K view that stayed inside the canvas budget. No private PDF was opened for testing.

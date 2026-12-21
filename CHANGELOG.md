@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Zoom PDF plans up to 1600% while re-rendering only the visible area within the existing canvas budget.
+
 - The desktop reopens the last successfully opened or saved local project on startup, falling back to a blank workspace if it is unavailable.
 
 - Scene recording and playback now live alongside fixture patching in the desktop sidebar. The local browser is monitor-only.

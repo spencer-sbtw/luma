@@ -29,6 +29,16 @@ describe("bounded PDF page rendering", () => {
   });
 });
 
+it("rerasterizes a tight 1600% view without exceeding the GPU pixel budget", () => {
+  const enlarged = viewportRaster({ width: 1280, height: 720 },
+    { width: 3840, height: 2160 }, 16, { x: -6000, y: -1000 }, 2)!;
+  expect(enlarged.left).toBe(375);
+  expect(enlarged.cssWidth).toBe(240);
+  expect(enlarged.pixelWidth * enlarged.pixelHeight).toBeLessThanOrEqual(maximumCanvasPixels);
+  expect(enlarged.transform[0]).toBeGreaterThan(16);
+  expect(enlarged.cssWidth).toBeLessThan(1280);
+});
+
 it("rasterizes a panned 400% view at device resolution without expanding the entire page", () => {
   const crop = viewportRaster({ width: 1000, height: 800 }, { width: 800, height: 600 }, 4, { x: -400, y: -800 }, 2);
   expect(crop).toMatchObject({

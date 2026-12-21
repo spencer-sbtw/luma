@@ -13,8 +13,8 @@ export type PlotTransform = {
   panY: number;
 };
 
-const minimumZoom = 0.5;
-const maximumZoom = 4;
+export const minimumZoom = 0.5;
+export const maximumZoom = 16;
 
 export function clampZoom(value: number) {
   return Math.max(minimumZoom, Math.min(maximumZoom, value));
