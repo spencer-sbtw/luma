@@ -1,5 +1,7 @@
 ﻿import { useEffect, useRef, useState } from "react";
-import { sceneRequest, webAccess, type SceneAction, type SceneState, type WebAccess } from "../../shared/scenes";
+import {
+  connectFromLink, sceneRequest, webAccess, webSignInLink, type SceneAction, type SceneState, type WebAccess,
+} from "../../shared/scenes";
 import "./scenes.css";
 
 function Access() {
@@ -18,7 +20,11 @@ function Access() {
   return <details onToggle={event => { if (!event.currentTarget.open) reveal(false); }}>
     <summary>Browser access</summary>
     {info && <>
-      <p>Use a trusted network. Anyone with this token can control armed output and delete scenes.</p>
+      <p>Open the sign-in link on this computer within 90 seconds. It works once. The manual token is still available if needed.</p>
+      <button onClick={() => void webSignInLink().then(copy, () => setMessage("Sign-in link unavailable."))}>
+        Copy sign-in link
+      </button>
+      <p>Anyone with browser access can control armed output and delete scenes.</p>
       <div><code>{info.url}</code><button onClick={() => void copy(info.url)}>Copy URL</button></div>
       <div>{visible && <code>{info.token}</code>}
         <button onClick={() => reveal(!visible)}>{visible ? "Hide" : "Reveal"} token</button>
@@ -50,6 +56,12 @@ export function SceneConsole({ browser = false, onToken, onPhase }: Props) {
   const connected = !browser || !!token;
   const key = browser ? token : undefined;
   const phase = state?.phase === "idle" && state.armed ? "armed" : state?.phase;
+  useEffect(() => {
+    if (!browser) return;
+    void connectFromLink().then(next => {
+      if (next) setToken(current => current || next);
+    }, () => setError("Could not use this link. Copy a new link on the Luma desktop or enter the token manually."));
+  }, [browser]);
   useEffect(() => {
     if (browser) onToken?.(phase && !offline ? token : "");
     if (phase) onPhase?.(offline ? "unknown" : phase);
@@ -103,6 +115,7 @@ export function SceneConsole({ browser = false, onToken, onPhase }: Props) {
     {!browser && <Access />}
     {!connected && <form onSubmit={event => {
       event.preventDefault();
+      setError("");
       setToken(String(new FormData(event.currentTarget).get("token")).trim());
     }}>
       <label>Session token<input type="password" name="token" autoComplete="off" required /></label>

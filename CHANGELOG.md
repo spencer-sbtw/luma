@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Open the local web console with a short-lived, single-use sign-in link instead of entering the session token manually.
+
 - Recognise grandMA2 patch exports with layers directly under the MA root, as well as exports with a Layers wrapper.
 
 - Zoomed PDF plans now redraw the visible area from the source document at display resolution after panning or zooming.

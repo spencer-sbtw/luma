@@ -4,7 +4,7 @@ use std::{
     collections::HashMap,
     io::{self, BufRead, BufReader, Read, Write},
     net::{Ipv4Addr, TcpListener, TcpStream},
-    sync::Arc,
+    sync::{Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
@@ -12,30 +12,55 @@ use std::{
 pub struct WebHost {
     pub url: String,
     pub token: String,
+    tickets: Tickets,
     _lifetime: Arc<()>,
 }
 
 type Assets = dyn Fn(&str) -> Option<(String, Vec<u8>)> + Send + Sync;
 type Scenes = dyn Fn(Value) -> Result<Value, String> + Send + Sync;
+type Tickets = Arc<Mutex<Option<SignInTicket>>>;
+
+struct SignInTicket {
+    code: String,
+    expires: Instant,
+}
+
 struct Server {
     host: String,
     bearer: String,
+    tickets: Tickets,
     assets: Box<Assets>,
     scenes: Box<Scenes>,
 }
 
+fn random_token() -> Result<String, &'static str> {
+    let mut entropy = [0; 32];
+    getrandom::fill(&mut entropy).map_err(|_| "Cannot generate an access code")?;
+    Ok(entropy.iter().fold(String::new(), |mut s, b| {
+        use std::fmt::Write;
+        let _ = write!(s, "{b:02x}");
+        s
+    }))
+}
+
 impl WebHost {
+    // Only the desktop can request a ticket. Issuing a new one invalidates any older link.
+    pub fn sign_in_link(&self) -> Result<String, String> {
+        let code = random_token()?;
+        let link = format!("{}/#luma-connect={code}", self.url);
+        *self.tickets.lock().map_err(|_| "Sign-in unavailable")? = Some(SignInTicket {
+            code,
+            expires: Instant::now() + Duration::from_secs(90),
+        });
+        Ok(link)
+    }
+
     pub fn start(
         assets: impl Fn(&str) -> Option<(String, Vec<u8>)> + Send + Sync + 'static,
         scenes: impl Fn(Value) -> Result<Value, String> + Send + Sync + 'static,
     ) -> Result<Self, String> {
-        let mut entropy = [0; 32];
-        getrandom::fill(&mut entropy).map_err(|_| "Cannot generate API token")?;
-        let token: String = entropy.iter().fold(String::new(), |mut s, b| {
-            use std::fmt::Write;
-            let _ = write!(s, "{b:02x}");
-            s
-        });
+        let token = random_token()?;
+        let tickets = Tickets::default();
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 8080))
             .or_else(|_| TcpListener::bind((Ipv4Addr::LOCALHOST, 0)))
             .map_err(|_| "Cannot bind local web interface")?;
@@ -48,6 +73,7 @@ impl WebHost {
         let server = Arc::new(Server {
             host,
             bearer: format!("Bearer {token}"),
+            tickets: tickets.clone(),
             assets: Box::new(assets),
             scenes: Box::new(scenes),
         });
@@ -74,6 +100,7 @@ impl WebHost {
         Ok(Self {
             url,
             token,
+            tickets,
             _lifetime: lifetime,
         })
     }
@@ -166,6 +193,32 @@ impl Server {
         if headers.contains_key("transfer-encoding") {
             return Err(INVALID);
         }
+        if method == "POST" && path == "/api/v1/session" {
+            let origin = format!("http://{}", self.host);
+            if headers.get("origin").copied() != Some(origin.as_str())
+                || headers.get("content-length").is_some_and(|v| *v != "0")
+            {
+                return Err(DENIED);
+            }
+            let code = headers
+                .get("authorization")
+                .and_then(|v| v.strip_prefix("Bearer "))
+                .ok_or(DENIED)?;
+            let mut current = self.tickets.lock().map_err(|_| DENIED)?;
+            if !current
+                .as_ref()
+                .is_some_and(|ticket| ticket.expires > Instant::now() && ticket.code == code)
+            {
+                return Err(DENIED);
+            }
+            *current = None;
+            let token = self.bearer.strip_prefix("Bearer ").ok_or(DENIED)?;
+            return Ok((
+                "200 OK",
+                "application/json".into(),
+                json!({"token": token}).to_string().into_bytes(),
+            ));
+        }
         if method == "GET" && path != "/api/v1/plot" {
             let name = match path {
                 "/" | "/index.html" => "index.html",
@@ -235,6 +288,7 @@ mod tests {
         Server {
             host: "127.0.0.1:8080".into(),
             bearer: "Bearer test".into(),
+            tickets: Tickets::default(),
             assets: Box::new(|name| Some(("text/html".into(), name.as_bytes().to_vec()))),
             scenes: Box::new(Ok),
         }
@@ -262,6 +316,32 @@ mod tests {
         ] {
             assert!(s.handle(invalid.as_bytes()).is_err());
         }
+    }
+
+    #[test]
+    fn link_ticket_is_loopback_origin_bound_expiring_and_one_use() {
+        let s = server();
+        let expiry = Instant::now() + Duration::from_secs(90);
+        *s.tickets.lock().unwrap() = Some(SignInTicket {
+            code: "invite".into(),
+            expires: expiry,
+        });
+        let base = "POST /api/v1/session HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nOrigin: http://127.0.0.1:8080\r\nAuthorization: Bearer invite\r\nContent-Length: 0\r\n\r\n";
+        for invalid in [
+            base.replace("http://127.0.0.1:8080", "http://localhost:8080"),
+            base.replace("Origin: http://127.0.0.1:8080\r\n", ""),
+            base.replace("Bearer invite", "Bearer test"),
+            REQUEST.replace("Bearer test", "Bearer invite"),
+        ] {
+            assert!(s.handle(invalid.as_bytes()).is_err());
+        }
+        assert_eq!(s.handle(base.as_bytes()).unwrap().2, br#"{"token":"test"}"#);
+        assert!(s.handle(base.as_bytes()).is_err());
+        *s.tickets.lock().unwrap() = Some(SignInTicket {
+            code: "invite".into(),
+            expires: Instant::now(),
+        });
+        assert!(s.handle(base.as_bytes()).is_err());
     }
 
     #[test]

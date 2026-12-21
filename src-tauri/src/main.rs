@@ -63,6 +63,11 @@ fn web_info_v1(host: State<'_, Result<WebHost, String>>) -> Result<Value, String
         .map_err(Clone::clone)
 }
 
+#[tauri::command]
+fn web_sign_in_link_v1(host: State<'_, Result<WebHost, String>>) -> Result<String, String> {
+    host.inner().as_ref().map_err(Clone::clone)?.sign_in_link()
+}
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ReadProjectPdfInput {
@@ -355,6 +360,7 @@ fn main() {
     let builder = builder.invoke_handler(tauri::generate_handler![
         workspace_v1,
         web_info_v1,
+        web_sign_in_link_v1,
         scene_v1,
         publish_plot_v1,
         import_pdf_v1,
@@ -373,6 +379,7 @@ fn main() {
     let builder = builder.invoke_handler(tauri::generate_handler![
         workspace_v1,
         web_info_v1,
+        web_sign_in_link_v1,
         scene_v1,
         publish_plot_v1,
         import_pdf_v1,

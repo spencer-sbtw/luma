@@ -1,4 +1,4 @@
-﻿import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "@tauri-apps/api/core";
 import { z } from "zod";
 
 export type SceneAction =
@@ -25,6 +25,29 @@ const access = z.object({ url: z.string(), token: z.string() });
 export type WebAccess = z.infer<typeof access>;
 export async function webAccess() {
   return access.parse(await invoke("web_info_v1"));
+}
+
+export async function webSignInLink() {
+  return z.string().parse(await invoke("web_sign_in_link_v1"));
+}
+
+export async function connectFromLink() {
+  const url = new URL(window.location.href);
+  const prefix = "#luma-connect=";
+  if (!url.hash.startsWith(prefix)) return undefined;
+  const code = url.hash.slice(prefix.length);
+  url.hash = "";
+  window.history.replaceState(window.history.state, "", url);
+  if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !/^[a-f0-9]{64}$/.test(code)) {
+    throw new Error("Use a new sign-in link from the Luma desktop.");
+  }
+  const response = await fetch("/api/v1/session", {
+    method: "POST", redirect: "error", cache: "no-store",
+    headers: { Authorization: `Bearer ${code}` }, signal: AbortSignal.timeout(3000),
+  });
+  if (!response.ok) throw new Error("The sign-in link is expired or has already been used.");
+  const data: unknown = await response.json();
+  return z.object({ token: z.string().regex(/^[a-f0-9]{64}$/) }).parse(data).token;
 }
 
 export async function sceneRequest(action: SceneAction, token?: string) {
