@@ -54,14 +54,31 @@ pub struct Frame {
 }
 
 impl Monitor {
-    pub fn start(&self, address: &str, universes: &[u16]) -> Result<(), &'static str> {
+    pub fn start(
+        &self,
+        address: &str,
+        universes: &[u16],
+        multicast: bool,
+    ) -> Result<(), &'static str> {
         let mut state = self.0.lock().map_err(|_| "unavailable")?;
         if let Some(receiver) = state.receiver.as_mut() {
             receiver
-                .subscribe(address, universes)
-                .map_err(|_| "subscribe_failed")?;
+                .subscribe(address, universes, multicast)
+                .map_err(|_| {
+                    if multicast {
+                        "multicast_join_failed"
+                    } else {
+                        "subscribe_failed"
+                    }
+                })?;
         } else {
-            state.receiver = Some(Receiver::bind(address, universes).map_err(|_| "bind_failed")?);
+            let mut receiver = Receiver::bind(address, universes).map_err(|_| "bind_failed")?;
+            if multicast {
+                receiver
+                    .subscribe(address, universes, true)
+                    .map_err(|_| "multicast_join_failed")?;
+            }
+            state.receiver = Some(receiver);
         }
         state.previewing = true;
         state.failed = false;
@@ -71,8 +88,12 @@ impl Monitor {
     pub fn stop(&self) {
         let mut state = self.0.lock().unwrap_or_else(|err| err.into_inner());
         state.previewing = false;
-        if !state.receiver.as_ref().is_some_and(Receiver::capturing) {
-            state.receiver = None;
+        if let Some(receiver) = state.receiver.as_mut() {
+            if receiver.capturing() {
+                receiver.end_preview();
+            } else {
+                state.receiver = None;
+            }
         }
     }
 
@@ -146,7 +167,7 @@ mod tests {
     fn inactive_by_default_and_after_invalid_input() {
         let monitor = Monitor::default();
         assert!(monitor.poll().is_err());
-        assert!(monitor.start("0.0.0.0", &[0]).is_err());
+        assert!(monitor.start("0.0.0.0", &[0], false).is_err());
         monitor.stop();
         monitor.stop();
         assert!(monitor.poll().is_err());

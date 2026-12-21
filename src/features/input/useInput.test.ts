@@ -56,3 +56,22 @@ it("retries bind failures automatically and keeps stale replies out of a new sub
   expect(result.current.frames).toEqual([]);
   expect(result.current.error).toBe("");
 });
+
+it("switches receive mode without stopping the shared socket", async () => {
+  vi.useFakeTimers();
+  const input = {
+    start: vi.fn().mockResolvedValue(undefined),
+    read: vi.fn().mockResolvedValue([]),
+    stop: vi.fn().mockResolvedValue(undefined),
+  };
+  const { rerender } = renderHook(multicast => useInput(input, "1", multicast), { initialProps: false });
+  await advance();
+  expect(input.start).toHaveBeenLastCalledWith("0.0.0.0", [1]);
+  rerender(true);
+  await advance();
+  expect(input.start).toHaveBeenLastCalledWith("0.0.0.0", [1], true);
+  rerender(false);
+  await advance();
+  expect(input.start).toHaveBeenLastCalledWith("0.0.0.0", [1]);
+  expect(input.stop).not.toHaveBeenCalled();
+});

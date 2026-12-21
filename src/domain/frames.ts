@@ -12,7 +12,7 @@ export type Frame = Readonly<Omit<z.infer<typeof frameSchema>, "slots"> & { slot
 export const framesSchema = z.array(frameSchema).max(maxUniverses);
 
 export interface Input {
-  start(address: string, universes: readonly number[]): Promise<void>;
+  start(address: string, universes: readonly number[], multicast?: boolean): Promise<void>;
   read(): Promise<readonly Frame[]>;
   stop(): Promise<void>;
 }

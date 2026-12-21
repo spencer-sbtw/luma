@@ -15,8 +15,10 @@ it("prioritizes the preview universe only when the patch does not already monito
 });
 
 it("shows fresh slot levels without turning absent or stale slots into zero", () => {
-  const props = { universe: 1, onUniverse: vi.fn(), onClose: vi.fn() };
+  const props = { universe: 1, onUniverse: vi.fn(), onClose: vi.fn(), multicast: false, onMulticast: vi.fn() };
   const { rerender } = render(<SacnPreview {...props} frames={[{ universe: 1, slots: [0, 128], ageMs: 0 }]} />);
+  fireEvent.change(screen.getByLabelText("Receive mode"), { target: { value: "multicast" } });
+  expect(props.onMulticast).toHaveBeenCalledWith(true);
   const slots = screen.getAllByRole("listitem");
   expect(slots).toHaveLength(512);
   expect(slots[0]?.textContent).toBe("1 0");

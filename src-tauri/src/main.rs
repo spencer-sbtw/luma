@@ -380,8 +380,9 @@ fn start_input_v1(
     monitor: State<'_, Arc<Monitor>>,
     address: String,
     universes: Vec<u16>,
+    multicast: Option<bool>,
 ) -> Result<(), &'static str> {
-    monitor.start(&address, &universes)
+    monitor.start(&address, &universes, multicast.unwrap_or(false))
 }
 
 #[tauri::command]

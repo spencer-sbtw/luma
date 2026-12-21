@@ -134,7 +134,9 @@ export async function loadWorkspace(): Promise<Workspace> {
 }
 
 export const input: Input = {
-  start: (address, universes) => invoke<void>("start_input_v1", { address, universes }),
+  start: (address, universes, multicast) => invoke<void>("start_input_v1", {
+    address, universes, ...(multicast === undefined ? {} : { multicast }),
+  }),
   read: async () => framesSchema.parse(await invoke<unknown>("read_input_v1")),
   stop: () => invoke<void>("stop_input_v1"),
 };

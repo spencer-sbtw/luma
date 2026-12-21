@@ -9,11 +9,13 @@ export function previewUniverseKey(patched: readonly number[], preview: number |
   return [preview, ...patched.filter(universe => universe !== preview)].join(",");
 }
 
-export function SacnPreview({ universe, onUniverse, frames, onClose }: {
+export function SacnPreview({ universe, onUniverse, frames, onClose, multicast, onMulticast }: {
   universe: number;
   onUniverse: (universe: number) => void;
   frames: readonly Frame[];
   onClose: () => void;
+  multicast: boolean;
+  onMulticast: (multicast: boolean) => void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -32,6 +34,13 @@ export function SacnPreview({ universe, onUniverse, frames, onClose }: {
     <div className="sacn-preview-title">
       <h2>sACN preview</h2><button type="button" onClick={onClose}>Close preview</button>
     </div>
+    <label>Receive mode
+      <select value={multicast ? "multicast" : "unicast"}
+        onChange={event => onMulticast(event.target.value === "multicast")}>
+        <option value="unicast">Unicast only</option>
+        <option value="multicast">Multicast + unicast</option>
+      </select>
+    </label>
     <form onSubmit={event => {
       event.preventDefault();
       choose(draft === null ? universe : Number(draft));

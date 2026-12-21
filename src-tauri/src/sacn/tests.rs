@@ -182,3 +182,40 @@ fn records_three_hundred_universes_across_bounded_batches() {
     }
     assert!(sampler.streams.snapshot(1001..1301, now + LOSS).is_empty());
 }
+
+#[test]
+fn shared_groups_survive_preview_switch_and_capture_stop() {
+    let mut active = BTreeSet::new();
+    let mut changes = Vec::new();
+    let mut change = |u, join| {
+        changes.push((u, join));
+        Ok(())
+    };
+    sync_groups(&mut active, &BTreeSet::from([1]), &mut change).unwrap(); // preview
+    sync_groups(&mut active, &BTreeSet::from([1, 2]), &mut change).unwrap(); // capture 1-2
+    sync_groups(&mut active, &BTreeSet::from([1, 2, 3]), &mut change).unwrap(); // preview 3
+    sync_groups(&mut active, &BTreeSet::from([1, 2]), &mut change).unwrap(); // preview off
+    sync_groups(&mut active, &BTreeSet::from([2]), &mut change).unwrap(); // capture off, preview 2
+    assert_eq!(active, BTreeSet::from([2]));
+    assert_eq!(
+        changes,
+        [(1, true), (2, true), (3, true), (3, false), (1, false)]
+    );
+}
+
+#[test]
+fn failed_join_rolls_back_only_new_groups() {
+    let mut active = BTreeSet::from([1]);
+    let mut changes = Vec::new();
+    let result = sync_groups(&mut active, &BTreeSet::from([1, 2, 3]), |u, join| {
+        changes.push((u, join));
+        if u == 3 {
+            Err(ErrorKind::AddrNotAvailable.into())
+        } else {
+            Ok(())
+        }
+    });
+    assert!(result.is_err());
+    assert_eq!(active, BTreeSet::from([1]));
+    assert_eq!(changes, [(2, true), (3, true), (2, false)]);
+}

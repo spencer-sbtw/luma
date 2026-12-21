@@ -101,6 +101,7 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
   const [showPatch, setShowPatch] = useState(true);
   const [sidebar, setSidebar] = useState<"patch" | "scenes" | "sacn">("patch");
   const [previewUniverse, setPreviewUniverse] = useState(1);
+  const [monitorMulticast, setMonitorMulticast] = useState(false);
   const previewOpen = showPatch && sidebar === "sacn";
   function showScenes() { setShowPatch(true); setSidebar("scenes"); }
   function togglePreview() { setShowPatch(true); setSidebar(previewOpen ? "patch" : "sacn"); }
@@ -119,7 +120,7 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
   }
   const dirty = JSON.stringify(project) !== baseline;
   const universes = [...new Set(fixtures.map(f => f.universe))].sort((a, b) => a - b);
-  const monitor = useInput(input, previewUniverseKey(universes, previewOpen ? previewUniverse : null));
+  const monitor = useInput(input, previewUniverseKey(universes, previewOpen ? previewUniverse : null), monitorMulticast);
   const selectedDevice = project.devices.find(device => device.id === selectedId);
   function selectMarker(id: string | null) {
     onSelect(id);
@@ -468,7 +469,8 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
             </div>
             <div hidden={sidebar !== "scenes"}><SceneConsole onPhase={setScenePhase} /></div>
             {previewOpen && <SacnPreview universe={previewUniverse} onUniverse={setPreviewUniverse}
-              frames={monitor.frames} onClose={togglePreview} />}
+              frames={monitor.frames} onClose={togglePreview}
+              multicast={monitorMulticast} onMulticast={setMonitorMulticast} />}
             <div hidden={sidebar !== "patch"}>
             {selectedDevice && <NodeEditor device={selectedDevice} devices={project.devices}
               draft={nodes.drafts.get(selectedDevice.id)} onDraft={value => nodes.changeDraft(selectedDevice.id, value)}

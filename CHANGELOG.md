@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Choose unicast or multicast + unicast for live sACN monitoring. Scene recording retains its own receive mode and shares overlapping multicast subscriptions safely.
+
 - Increase the bounded fixture capacity from 256 to 512 across import, saved projects and the browser venue view.
 
 - Open a receive-only sACN preview beside the fixture patch and inspect slots by universe, including unpatched universes.

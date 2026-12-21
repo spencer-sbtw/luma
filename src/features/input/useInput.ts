@@ -3,7 +3,7 @@ import { maxUniverses, staleMs, type Input, type Frame } from "../../domain/fram
 
 export type Phase = "Starting" | "Listening" | "Retrying";
 
-export function useInput(input: Input, universeKey: string) {
+export function useInput(input: Input, universeKey: string, multicast = false) {
   const [phase, setPhase] = useState<Phase>("Starting");
   const [error, setError] = useState("");
   const [frames, setFrames] = useState<readonly Frame[]>([]);
@@ -11,6 +11,7 @@ export function useInput(input: Input, universeKey: string) {
   const queue = useRef(Promise.resolve());
   const all = universeKey ? universeKey.split(",") : [];
   const key = all.slice(0, maxUniverses).join(",");
+  const modeKey = `${key}:${multicast}`;
 
   useEffect(() => () => {
     queue.current = queue.current.then(() => input.stop()).catch(() => {});
@@ -73,13 +74,16 @@ export function useInput(input: Input, universeKey: string) {
         if (cancelled) return;
         if (reset) await input.stop();
         if (cancelled) return;
-        await input.start("0.0.0.0", universes);
+        if (multicast) await input.start("0.0.0.0", universes, true);
+        else await input.start("0.0.0.0", universes);
         if (cancelled) return;
-        setSubscription(key);
+        setSubscription(modeKey);
         setError("");
         setPhase("Listening");
         void poll();
-      }).catch(() => retry("Cannot listen on UDP port 5568. Retrying automatically."));
+      }).catch((error: unknown) => retry(error === "multicast_join_failed"
+        ? "Cannot join sACN multicast on the default network interface. Retrying automatically."
+        : "Cannot listen on UDP port 5568. Retrying automatically."));
     }
 
     connect(false);
@@ -89,8 +93,8 @@ export function useInput(input: Input, universeKey: string) {
       window.clearTimeout(expiry);
       window.clearTimeout(timeout);
     };
-  }, [input, key]);
+  }, [input, key, modeKey, multicast]);
 
   const limit = all.length > maxUniverses ? `Monitoring is limited to ${maxUniverses} universes, including any selected preview.` : "";
-  return { phase, error: error || limit, frames: phase === "Listening" && key === subscription ? frames : [] };
+  return { phase, error: error || limit, frames: phase === "Listening" && modeKey === subscription ? frames : [] };
 }

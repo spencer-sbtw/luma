@@ -7,6 +7,7 @@ mod streams;
 #[cfg(test)]
 mod tests;
 
+use std::collections::BTreeSet;
 use std::io::{self, ErrorKind};
 use std::net::{Ipv4Addr, UdpSocket};
 use std::time::Instant;
@@ -24,7 +25,9 @@ pub struct Receiver {
     sampler: Sampler,
     preview: Vec<u16>,
     recording: std::ops::Range<u16>,
-    multicast: bool,
+    preview_multicast: bool,
+    recording_multicast: bool,
+    groups: BTreeSet<u16>,
 }
 
 struct Sampler {
@@ -48,12 +51,24 @@ fn validate(address: &str, universes: &[u16]) -> io::Result<Ipv4Addr> {
 }
 
 impl Receiver {
-    pub fn subscribe(&mut self, address: &str, universes: &[u16]) -> io::Result<()> {
+    pub fn subscribe(
+        &mut self,
+        address: &str,
+        universes: &[u16],
+        multicast: bool,
+    ) -> io::Result<()> {
         let ip = validate(address, universes)?;
         if self.socket.local_addr()?.ip() != ip {
             return Err(ErrorKind::AddrInUse.into());
         }
+        self.update_groups(
+            universes,
+            multicast,
+            self.recording.clone(),
+            self.recording_multicast,
+        )?;
         self.preview = universes.to_vec();
+        self.preview_multicast = multicast;
         self.refresh();
         Ok(())
     }
@@ -68,9 +83,43 @@ impl Receiver {
             socket,
             preview: universes.to_vec(),
             recording: 0..0,
-            multicast: false,
+            preview_multicast: false,
+            recording_multicast: false,
+            groups: BTreeSet::new(),
             sampler: Sampler::new(universes, Instant::now()),
         })
+    }
+
+    fn update_groups(
+        &mut self,
+        preview: &[u16],
+        preview_multicast: bool,
+        recording: std::ops::Range<u16>,
+        recording_multicast: bool,
+    ) -> io::Result<()> {
+        let mut desired = BTreeSet::new();
+        if preview_multicast {
+            desired.extend(preview.iter().copied());
+        }
+        if recording_multicast {
+            desired.extend(recording);
+        }
+        let socket = &self.socket;
+        let interface = Ipv4Addr::UNSPECIFIED;
+        sync_groups(&mut self.groups, &desired, |u, join| {
+            if join {
+                socket.join_multicast_v4(&output::group(u), &interface)
+            } else {
+                socket.leave_multicast_v4(&output::group(u), &interface)
+            }
+        })
+    }
+
+    pub(crate) fn end_preview(&mut self) {
+        let _ = self.update_groups(&[], false, self.recording.clone(), self.recording_multicast);
+        self.preview.clear();
+        self.preview_multicast = false;
+        self.refresh();
     }
 
     fn refresh(&mut self) {
@@ -92,37 +141,22 @@ impl Receiver {
             return Err(ErrorKind::InvalidInput.into());
         }
         let range = first..first + count;
-        if multicast {
-            for u in range.clone() {
-                if let Err(err) = self
-                    .socket
-                    .join_multicast_v4(&output::group(u), &Ipv4Addr::UNSPECIFIED)
-                {
-                    for prior in first..u {
-                        let _ = self
-                            .socket
-                            .leave_multicast_v4(&output::group(prior), &Ipv4Addr::UNSPECIFIED);
-                    }
-                    return Err(err);
-                }
-            }
-        }
+        self.update_groups(
+            &self.preview.clone(),
+            self.preview_multicast,
+            range.clone(),
+            multicast,
+        )?;
         self.recording = range;
-        self.multicast = multicast;
+        self.recording_multicast = multicast;
         self.refresh();
         Ok(())
     }
 
     pub(crate) fn end_capture(&mut self) {
-        if self.multicast {
-            for u in self.recording.clone() {
-                let _ = self
-                    .socket
-                    .leave_multicast_v4(&output::group(u), &Ipv4Addr::UNSPECIFIED);
-            }
-        }
+        let _ = self.update_groups(&self.preview.clone(), self.preview_multicast, 0..0, false);
         self.recording = 0..0;
-        self.multicast = false;
+        self.recording_multicast = false;
         self.refresh();
     }
 
@@ -144,6 +178,33 @@ impl Receiver {
         })
     }
 }
+// Join before leaving so a failed change does not break an active recording.
+fn sync_groups(
+    active: &mut BTreeSet<u16>,
+    desired: &BTreeSet<u16>,
+    mut change: impl FnMut(u16, bool) -> io::Result<()>,
+) -> io::Result<()> {
+    let mut joined = Vec::new();
+    for universe in desired.difference(active).copied().collect::<Vec<_>>() {
+        if let Err(error) = change(universe, true) {
+            for added in joined {
+                if change(added, false).is_ok() {
+                    active.remove(&added);
+                }
+            }
+            return Err(error);
+        }
+        active.insert(universe);
+        joined.push(universe);
+    }
+    for universe in active.difference(desired).copied().collect::<Vec<_>>() {
+        if change(universe, false).is_ok() {
+            active.remove(&universe);
+        }
+    }
+    Ok(())
+}
+
 impl Sampler {
     fn new(universes: &[u16], now: Instant) -> Self {
         Self {
