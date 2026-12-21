@@ -18,6 +18,7 @@ import { SacnPreview, previewUniverseKey } from "../features/input/SacnPreview";
 import { PatchEditor } from "../features/patch/PatchEditor";
 import { FixturePlot } from "../features/plot/FixturePlot";
 import { ShowImportPanel } from "../features/imports/ShowImportPanel";
+import { OflPanel } from "../features/imports/OflPanel";
 import { importShow, type Show } from "../domain/show";
 import { PdfPlanPlot } from "../features/plot/PdfPlanPlot";
 import type { ProjectCommandsV1, RecentProject } from "../shared/ipc";
@@ -388,6 +389,28 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
     setProjectMessage(`${kind === "fixture" ? "Fixture" : "Node"} placed on the plan.`);
   }
 
+  function addOflProfile(profile: Profile) {
+    const mode = profile.modes[0];
+    if (!mode) return "Choose a fixture mode first.";
+    const existing = library.find(item => item.id === profile.id);
+    if (existing?.modes.some(item => item.id === mode.id)) {
+      return "This mode is already in the project. Its saved definition was not changed.";
+    }
+    const saved = new Set(project.fixtureTypes.map(type => type.id));
+    const persisted = library.filter(item =>
+      saved.has(item.id) || !defaultProfiles.some(builtin => builtin.id === item.id));
+    if ((!existing && persisted.length >= 512) ||
+        persisted.reduce((count, item) => count + item.modes.length, 0) >= 512) {
+      return "This project has reached its fixture type or mode limit.";
+    }
+    const next = existing
+      ? library.map(item => item.id === profile.id ? { ...item, modes: [...item.modes, mode] } : item)
+      : [...library, profile];
+    setLibrary(next);
+    syncSessionPatch(fixtures, next);
+    return "Mode added. Choose it in Fixture patch, then set its universe and address.";
+  }
+
   function addShow(show: Show, selectedFixtures: ReadonlySet<number>) {
     const selected = { ...show, fixtures: show.fixtures.filter((_, index) => selectedFixtures.has(index)) };
     const result = importShow(selected, fixtures, library);
@@ -411,6 +434,7 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
             { label: "New node", run: nodes.create },
             ...(project.devices.length ? [{ label: "Edit nodes", run: () => selectMarker(project.devices[0]!.id) }] : []),
             { label: "New fixture", run: () => editPatch(true) },
+            { label: "Fixture library", run: () => inspect("Fixture library") },
             { label: "Edit patch", run: () => editPatch(false) },
           ] },
           { label: "View", items: [
@@ -490,6 +514,7 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
           <div hidden={panel !== "Show import"}>
             {chooseShow && <ShowImportPanel choose={chooseShow} onImport={addShow} />}
           </div>
+          {panel === "Fixture library" && <OflPanel addProfile={addOflProfile} />}
           <div hidden={panel !== "Offline nodes"}>
             {chooseNodes && <ImportPanel key={nodes.revision} choose={chooseNodes}
               projectInventory={nodes.sources} commit={nodes.updateInventory} />}

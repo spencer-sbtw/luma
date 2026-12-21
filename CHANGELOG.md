@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Browse an offline Open Fixture Library snapshot to add a manufacturer fixture mode to your project without an MA2 file.
+
 - Choose unicast or multicast + unicast for live sACN monitoring. Scene recording retains its own receive mode and shares overlapping multicast subscriptions safely.
 
 - Increase the bounded fixture capacity from 256 to 512 across import, saved projects and the browser venue view.

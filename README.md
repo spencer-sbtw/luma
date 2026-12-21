@@ -6,6 +6,10 @@ Luma is a desktop lighting network and plot editor in development. It opens on a
 
 Open **Scenes → Browser access** to find the local URL and token. The [scene and API guide](docs/SCENES.md) covers recording, output priority, pause, looping, authorization and limitations. Scene recording and playback are desktop-only in the right sidebar; the browser is a read-only venue monitor. Recordings last until desktop exit.
 
+## Open Fixture Library
+
+In the desktop app, open **Edit → Fixture library**. Search by manufacturer and model, pick the exact DMX mode, then select **Add mode to project**. Use **Fixture patch** to choose the new profile and set a universe and address. The project keeps the chosen mode offline. The library skips dynamic or ambiguous modes and maps only straightforward dimmer and additive colour attributes; always compare the footprint against the real fixture. [Source and limits](docs/engineering/adr/0008-offline-fixture-library.md).
+
 ## Try the fixture view
 
 1. Enter a name, choose a generic profile and mode, and compare the displayed channel order with the fixture manual. Enter the sACN universe (1–63999) and first DMX slot (1–512). Use **Add fixture**. The editor checks for overlapping footprints and invalid addresses. Use **+ New** for the next fixture.
