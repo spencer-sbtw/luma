@@ -48,4 +48,4 @@
 
 - Added a desktop sACN preview tab and View-menu toggle with a universe field and previous/next buttons. It shows fresh DMX slot values, leaves absent slots unknown, and clears stale data.
 - The preview reuses the existing receiver and only prioritizes its universe while visible. Closing the pane restores the original patch subscription and the 16-universe monitoring budget stays in effect. Recording and playback stay desktop-only as in #4.
-- Verified: 174 frontend tests plus lint, type check and web build, 44 offline Rust library tests, and synthetic UI checks for expiry and subscription changes. No packets sent to live equipment. A Windows executable build was started separately without launching Luma.
+- Verified: 174 frontend tests plus lint, type check and web build, 44 offline Rust library tests, and synthetic UI checks for expiry and subscription changes. No packets sent to live equipment. The offline Windows GNU debug executable build also succeeded (src-tauri/target/debug/luma.exe). It was not launched; a native GUI and physical hardware were not tested.
