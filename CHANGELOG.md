@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Recognise grandMA2 patch exports with layers directly under the MA root, as well as exports with a Layers wrapper.
+
 - Zoomed PDF plans now redraw the visible area from the source document at display resolution after panning or zooming.
 - Select nodes and fixtures together on the grid or PDF, move or nudge them as a group, and use Arrange or right-click for alignment and even spacing.
 

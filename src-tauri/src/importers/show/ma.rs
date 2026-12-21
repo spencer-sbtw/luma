@@ -208,6 +208,13 @@ fn fixture_type(node: Node<'_, '_>, out: &mut Show) -> Result<(), &'static str> 
     Ok(())
 }
 
+fn parse_layer(layer: Node<'_, '_>, out: &mut Show) -> Result<(), &'static str> {
+    for fixture in children(layer, "Fixture") {
+        layer_fixture(fixture, out)?;
+    }
+    Ok(())
+}
+
 pub(super) fn parse(doc: &Document<'_>, out: &mut Show) -> Result<(), &'static str> {
     let root = doc.root_element();
     if !root.has_tag_name((MA, "MA")) || !matches!(root.attribute("major_vers"), Some("2" | "3")) {
@@ -216,11 +223,11 @@ pub(super) fn parse(doc: &Document<'_>, out: &mut Show) -> Result<(), &'static s
     for entry in root.children().filter(Node::is_element) {
         if entry.has_tag_name((MA, "FixtureType")) {
             fixture_type(entry, out)?;
+        } else if entry.has_tag_name((MA, "Layer")) {
+            parse_layer(entry, out)?;
         } else if entry.has_tag_name((MA, "Layers")) {
             for layer in children(entry, "Layer") {
-                for fixture in children(layer, "Fixture") {
-                    layer_fixture(fixture, out)?;
-                }
+                parse_layer(layer, out)?;
             }
         } else if !entry.has_tag_name((MA, "Info")) {
             warn(out, "Unsupported grandMA2 sections were skipped.");
@@ -260,6 +267,39 @@ mod tests {
         assert_eq!((f[1].universe, f[1].address), (2, 1));
         assert!(f[2..].iter().all(|f| f.universe == 0 && f.address == 0));
         assert!(!data.warnings.is_empty());
+    }
+
+    #[test]
+    fn imports_direct_layers_and_keeps_wrapped_layers() {
+        let data = sample(
+            r#"<Info/><Layer><Fixture fixture_id="11">
+              <SubFixture><Patch><Address>512</Address></Patch></SubFixture>
+              </Fixture></Layer>
+              <Layer><Fixture fixture_id="12">
+              <SubFixture><Patch><Address>513</Address></Patch></SubFixture>
+              </Fixture></Layer>
+              <Layers><Layer><Fixture channel_id="13">
+              <SubFixture><Patch><Address>1025</Address></Patch></SubFixture>
+              </Fixture></Layer></Layers>"#,
+        )
+        .unwrap();
+        let patches: Vec<_> = data
+            .fixtures
+            .iter()
+            .map(|fixture| (fixture.key.as_str(), fixture.universe, fixture.address))
+            .collect();
+        assert_eq!(
+            patches,
+            [
+                ("ma2:fixture:11", 1, 512),
+                ("ma2:fixture:12", 2, 1),
+                ("ma2:channel:13", 3, 1),
+            ]
+        );
+        assert!(!data
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("sections were skipped")));
     }
 
     fn profile(channels: &str) -> Result<Show, &'static str> {
