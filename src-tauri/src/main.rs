@@ -2,8 +2,8 @@
 
 use luma::monitor::{Frame, Monitor};
 use luma::persistence::{
-    import_pdf_from_path, FileCommandResultV1, PdfAssetV1, PlanPageV1, ProjectErrorCodeV1,
-    ProjectErrorV1, ProjectStore, ProjectV1,
+    import_pdf_from_path, FileCommandResultV1, PdfAssetV1, PlacementV1, PlanPageV1,
+    ProjectErrorCodeV1, ProjectErrorV1, ProjectStore, ProjectV1,
 };
 use luma::{
     scenes::{Action, Scenes},
@@ -13,13 +13,39 @@ use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 use tauri::{Manager, State};
 
-type Plot = Arc<Mutex<Vec<PlotMarker>>>;
+type Plot = Arc<Mutex<PlotState>>;
 
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Default)]
+struct PlotState {
+    revision: u32,
+    layout: PlotLayout,
+}
+
+#[derive(Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlotLayout {
+    markers: Vec<PlotMarker>,
+    devices: Vec<PlotDevice>,
+    page: Option<PlanPageV1>,
+    placements: Vec<PlacementV1>,
+}
+
+#[derive(PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlotDevice {
+    id: String,
+    name: String,
+    detail: Option<String>,
+    x: f64,
+    y: f64,
+}
+
+#[derive(PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PlotMarker {
+    id: String,
     name: String,
-    footprint: u16,
+    footprint: Option<u16>,
     x: f64,
     y: f64,
     universe: u16,
@@ -28,11 +54,32 @@ struct PlotMarker {
 }
 
 #[tauri::command]
-fn publish_plot_v1(state: State<'_, Plot>, markers: Vec<PlotMarker>) -> Result<(), &'static str> {
-    if markers.len() > 256
-        || markers.iter().any(|m| {
-            m.name.len() > 512
-                || !(1..=512).contains(&m.footprint)
+fn publish_plot_v1(state: State<'_, Plot>, layout: PlotLayout) -> Result<(), &'static str> {
+    if layout.markers.len() > 256
+        || layout.devices.len() > 512
+        || layout.placements.len() > 768
+        || layout.page.as_ref().is_some_and(|page| {
+            page.page_index >= 512 || page.asset_id.len() != 36 || page.id.len() != 36
+        })
+        || layout.placements.iter().any(|p| {
+            layout.page.as_ref().is_none_or(|page| page.id != p.page_id)
+                || p.target.id.len() != 36
+                || !matches!(p.target.kind.as_str(), "fixture" | "device")
+                || !(0.0..=1.0).contains(&p.x)
+                || !(0.0..=1.0).contains(&p.y)
+                || !(0.0..360.0).contains(&p.rotation_deg)
+        })
+        || layout.devices.iter().any(|d| {
+            d.id.len() != 36
+                || d.name.len() > 512
+                || d.detail.as_ref().is_some_and(|v| v.len() > 1024)
+                || !(0.0..=100.0).contains(&d.x)
+                || !(0.0..=100.0).contains(&d.y)
+        })
+        || layout.markers.iter().any(|m| {
+            m.id.len() != 36
+                || m.name.len() > 512
+                || m.footprint.is_some_and(|v| !(1..=512).contains(&v))
                 || !(0.0..=100.0).contains(&m.x)
                 || !(0.0..=100.0).contains(&m.y)
                 || !(1..=63999).contains(&m.universe)
@@ -47,7 +94,11 @@ fn publish_plot_v1(state: State<'_, Plot>, markers: Vec<PlotMarker>) -> Result<(
     {
         return Err("Invalid plot");
     }
-    *state.lock().map_err(|_| "Plot unavailable")? = markers;
+    let mut state = state.lock().map_err(|_| "Plot unavailable")?;
+    if state.layout != layout {
+        state.layout = layout;
+        state.revision = state.revision.wrapping_add(1);
+    }
     Ok(())
 }
 
@@ -327,19 +378,35 @@ fn main() {
     let monitor = Arc::new(Monitor::default());
     let scenes = Scenes::new(monitor.clone());
     let plot = Plot::default();
+    let project_store = ProjectStore::default();
+    let web_store = project_store.clone();
     let builder = tauri::Builder::default()
         .manage(monitor.clone())
         .manage(scenes.clone())
         .manage(plot.clone())
         .setup(move |app|{
             let assets=app.asset_resolver();
+            let pdf_state = plot.clone();
             let host=WebHost::start(move |name|assets.get(name.to_owned()).map(|asset|(asset.mime_type,asset.bytes)),move |value|{
+                if value==json!({"op":"levels"}){
+                    let revision=plot.lock().map_err(|_|"Plot unavailable")?.revision;
+                    return Ok(json!({"revision":revision,"frames":monitor.poll().map_err(|_|"Monitor unavailable")?}));
+                }
                 if value==json!({"op":"plot"}){
-                    let markers=plot.lock().map_err(|_|"Plot unavailable")?;
-                    return Ok(json!({"markers":*markers,"frames":monitor.poll().map_err(|_|"Monitor unavailable")?}));
+                    let state=plot.lock().map_err(|_|"Plot unavailable")?;
+                    let markers: Vec<_> = state.layout.markers.iter().filter(|m| m.footprint.is_some()).collect();
+                    return Ok(json!({"markers":markers,"frames":monitor.poll().map_err(|_|"Monitor unavailable")?}));
+                }
+                if value==json!({"op":"venue"}){
+                    let state=plot.lock().map_err(|_|"Plot unavailable")?;
+                    return Ok(json!({"revision":state.revision,"layout":state.layout}));
                 }
                 let action=serde_json::from_value(value).map_err(|_|"Invalid scene command")?;
                 scenes.run(action,false)
+            }, move |asset_id| {
+                let state = pdf_state.lock().ok()?;
+                if state.layout.page.as_ref()?.asset_id != asset_id { return None; }
+                web_store.read_bounded_pdf(asset_id, 32 * 1024 * 1024).ok()
             });
             app.manage(host);
             Ok(())
@@ -349,7 +416,7 @@ fn main() {
                 let _=window.state::<Scenes>().run(Action::Disarm,true);
             }
         })
-        .manage(ProjectStore::default())
+        .manage(project_store)
         .on_page_load(|webview, payload| {
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
                 let _=webview.state::<Scenes>().run(Action::Disarm,true);

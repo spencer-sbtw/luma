@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { z } from "zod";
 import { previewSchema } from "../domain/dmxlan";
+import type { BrowserVenue } from "../domain/browserVenue";
 import { framesSchema, type Input } from "../domain/frames";
 import { parseWorkspace, type Workspace } from "../domain/workspace";
 import { showSchema } from "../domain/show";
@@ -17,8 +18,8 @@ import {
   type PlotAssetSourceV1,
 } from "../domain/project";
 
-export function publishPlot(markers: { name: string; x: number; y: number; universe: number; address: number; footprint: number; channels: Partial<Record<import("../domain/fixtures").Attribute, number>> }[]) {
-  return invoke<void>("publish_plot_v1", { markers });
+export function publishPlot(layout: BrowserVenue) {
+  return invoke<void>("publish_plot_v1", { layout });
 }
 const commandEnvelopeSchema = z.discriminatedUnion("status", [
   z.strictObject({ status: z.literal("ok"), value: z.unknown() }),

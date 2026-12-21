@@ -16,6 +16,7 @@
 }
 .browser-plot { margin: 1rem auto; width: min(95%, 60rem); }
 .browser-plot .fixture-plot { height: 50vh; }
+.browser-plot .pdf-plan-plot { min-height: 52vh; }
 .browser-plot .plot-marker { cursor: pointer; }
 body { margin: 0; }
 header, h2 { display: flex; align-items: center; gap: 0.8rem; }

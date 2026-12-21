@@ -17,6 +17,7 @@ pub struct WebHost {
 }
 
 type Assets = dyn Fn(&str) -> Option<(String, Vec<u8>)> + Send + Sync;
+type Plan = dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync;
 type Scenes = dyn Fn(Value) -> Result<Value, String> + Send + Sync;
 type Tickets = Arc<Mutex<Option<SignInTicket>>>;
 
@@ -30,6 +31,7 @@ struct Server {
     bearer: String,
     tickets: Tickets,
     assets: Box<Assets>,
+    plan: Box<Plan>,
     scenes: Box<Scenes>,
 }
 
@@ -58,6 +60,7 @@ impl WebHost {
     pub fn start(
         assets: impl Fn(&str) -> Option<(String, Vec<u8>)> + Send + Sync + 'static,
         scenes: impl Fn(Value) -> Result<Value, String> + Send + Sync + 'static,
+        plan: impl Fn(&str) -> Option<Vec<u8>> + Send + Sync + 'static,
     ) -> Result<Self, String> {
         let token = random_token()?;
         let tickets = Tickets::default();
@@ -75,6 +78,7 @@ impl WebHost {
             bearer: format!("Bearer {token}"),
             tickets: tickets.clone(),
             assets: Box::new(assets),
+            plan: Box::new(plan),
             scenes: Box::new(scenes),
         });
         let lifetime = Arc::new(());
@@ -219,7 +223,11 @@ impl Server {
                 json!({"token": token}).to_string().into_bytes(),
             ));
         }
-        if method == "GET" && path != "/api/v1/plot" {
+        let plan_id = path.strip_prefix("/api/v1/plan/");
+        if method == "GET"
+            && !matches!(path, "/api/v1/plot" | "/api/v1/levels" | "/api/v1/venue")
+            && plan_id.is_none()
+        {
             let name = match path {
                 "/" | "/index.html" => "index.html",
                 _ if path.starts_with("/assets/")
@@ -239,8 +247,32 @@ impl Server {
         if headers.get("authorization").copied() != Some(self.bearer.as_str()) {
             return Err(DENIED);
         }
-        if method == "GET" && path == "/api/v1/plot" {
-            return Ok(self.dispatch(json!({"op":"plot"})));
+        if method == "GET" {
+            if let Some(id) = plan_id {
+                let valid_id = id.len() == 36
+                    && id.bytes().enumerate().all(|(i, b)| {
+                        if matches!(i, 8 | 13 | 18 | 23) {
+                            b == b'-'
+                        } else {
+                            b.is_ascii_digit() || (b'a'..=b'f').contains(&b)
+                        }
+                    });
+                if !valid_id {
+                    return Err(MISSING);
+                }
+                return (self.plan)(id)
+                    .map(|bytes| ("200 OK", "application/pdf".into(), bytes))
+                    .ok_or(MISSING);
+            }
+            if path == "/api/v1/plot" {
+                return Ok(self.dispatch(json!({"op":"plot"})));
+            }
+            if path == "/api/v1/levels" {
+                return Ok(self.dispatch(json!({"op":"levels"})));
+            }
+            if path == "/api/v1/venue" {
+                return Ok(self.dispatch(json!({"op":"venue"})));
+            }
         }
         if method != "POST" || path != "/api/v1/scenes" {
             return Err(MISSING);
@@ -291,6 +323,9 @@ mod tests {
             tickets: Tickets::default(),
             assets: Box::new(|name| Some(("text/html".into(), name.as_bytes().to_vec()))),
             scenes: Box::new(Ok),
+            plan: Box::new(|id| {
+                (id == "00000000-0000-4000-8000-000000000001").then(|| b"%PDF-1.7".to_vec())
+            }),
         }
     }
 
@@ -342,6 +377,29 @@ mod tests {
             expires: Instant::now(),
         });
         assert!(s.handle(base.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn venue_and_current_plan_require_the_existing_credentials() {
+        let s = server();
+        let get = |path: &str, headers: &str| {
+            s.handle(
+                format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:8080\r\n{headers}\r\n").as_bytes(),
+            )
+        };
+        let path = "/api/v1/plan/00000000-0000-4000-8000-000000000001";
+        let auth = "Authorization: Bearer test\r\n";
+        assert!(get(path, "").is_err());
+        assert!(get("/api/v1/venue", "").is_err());
+        assert_eq!(get("/api/v1/venue", auth).unwrap().2, br#"{"op":"venue"}"#);
+        assert_eq!(get(path, auth).unwrap().1, "application/pdf");
+        assert!(get(
+            path,
+            "Authorization: Bearer test\r\nOrigin: http://other.local\r\n"
+        )
+        .is_err());
+        assert!(get("/api/v1/plan/../sample.pdf", auth).is_err());
+        assert!(get("/api/v1/plan/00000000-0000-4000-8000-000000000002", auth).is_err());
     }
 
     #[test]

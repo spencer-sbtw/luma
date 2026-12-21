@@ -339,12 +339,25 @@ impl ProjectStore {
     }
 
     pub fn read_pdf(&self, asset_id: &str) -> Result<Vec<u8>, ProjectErrorV1> {
-        self.lock()?.assets.get(asset_id).cloned().ok_or_else(|| {
-            error(
-                ProjectErrorCodeV1::AssetUnavailable,
-                "That PDF asset is not available in the active local project.",
-            )
-        })
+        self.read_bounded_pdf(asset_id, bundle::MAX_PDF_BYTES)
+    }
+
+    pub fn read_bounded_pdf(
+        &self,
+        asset_id: &str,
+        maximum_bytes: usize,
+    ) -> Result<Vec<u8>, ProjectErrorV1> {
+        self.lock()?
+            .assets
+            .get(asset_id)
+            .filter(|bytes| bytes.len() <= maximum_bytes)
+            .cloned()
+            .ok_or_else(|| {
+                error(
+                    ProjectErrorCodeV1::AssetUnavailable,
+                    "That PDF asset is not available in the active local project.",
+                )
+            })
     }
 
     pub fn current_path(&self) -> Result<Option<PathBuf>, ProjectErrorV1> {

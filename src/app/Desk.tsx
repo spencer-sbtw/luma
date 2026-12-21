@@ -9,6 +9,7 @@ import {
   entityId, modeFor, nextPosition, profiles as defaultProfiles, type Fixture, type Profile,
 } from "../domain/fixtures";
 import type { Input } from "../domain/frames";
+import { browserVenueSchema, type BrowserVenue } from "../domain/browserVenue";
 import type { FixtureTypeV1, FixtureV1, PatchBreakV1, PlacementV1, ProjectV1 } from "../domain/project";
 import { publishPlot, projectAssetSourceV1, projectCommandsV1 } from "../shared/ipc";
 import { MenuBar } from "./MenuBar";
@@ -95,19 +96,25 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
     onSelect(id);
   }, setProjectError);
 
+  const browserLayout: BrowserVenue = {
+    markers: fixtures.map(({ id, name, universe, address, x, y, profileId, modeId }) => {
+      const mode = modeFor({ profileId, modeId }, library);
+      return { id, name, universe, address, x, y, channels: mode?.channels ?? {}, footprint: mode?.footprint ?? null };
+    }),
+    devices: nodes.plotted.map(({ id, name, x, y }) => ({ id, name, x, y, detail: null })),
+    page: selectedPage,
+    placements: selectedPage ? project.placements.filter(p => p.pageId === selectedPage.id) : [],
+  };
+  const browserLayoutJson = JSON.stringify(browserLayout);
   useEffect(() => {
     if (!("__TAURI_INTERNALS__" in window)) return;
     const timer = window.setTimeout(() => {
-      const markers = fixtures.flatMap(fixture => {
-        const mode = modeFor(fixture, library);
-        if (!mode) return [];
-        const { name, universe, address, x, y } = fixture;
-        return [{ name, universe, address, x, y, channels: mode.channels, footprint: mode.footprint }];
-      });
-      void publishPlot(markers).catch(() => setProjectError("Browser plot update failed."));
+      const layout = browserVenueSchema.safeParse(JSON.parse(browserLayoutJson));
+      if (!layout.success) { setProjectError("Browser plot update failed."); return; }
+      void publishPlot(layout.data).catch(() => setProjectError("Browser plot update failed."));
     }, 100);
     return () => window.clearTimeout(timer);
-  }, [fixtures, library]);
+  }, [browserLayoutJson]);
 
   function syncSessionPatch(nextFixtures: Fixture[], nextLibrary = library) {
     setProject(current => {

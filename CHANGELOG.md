@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The browser venue view follows the active PDF page with read-only fixture and node positions, plus separate live level updates.
+
 - Open the local web console with a short-lived, single-use sign-in link instead of entering the session token manually.
 
 - Recognise grandMA2 patch exports with layers directly under the MA root, as well as exports with a Layers wrapper.

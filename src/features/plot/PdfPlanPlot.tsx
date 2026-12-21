@@ -46,7 +46,7 @@ export function PdfPlanPlot({
   fixtures = [], frames = [], library, selectedId, onSelect,
   onPlacementsChanged,
   onPageChange,
-  onPlaceTarget,
+  onPlaceTarget, readOnly = false,
 }: PdfPlanPlotProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -150,10 +150,11 @@ export function PdfPlanPlot({
   }, []);
 
   const selection = usePlotSelection({
-    surface, active: selectedTargetId, step: 0.002,
+    surface, active: selectedTargetId, step: 0.002, readOnly,
     items: pagePlacements.map(item => ({ id: item.target.id, x: item.x, y: item.y })),
     select(id) { setLocalSelection(id); onSelect?.(id); },
     commit(points) {
+      if (readOnly) return;
       const moved = new Map(points.map(point => [point.id, point]));
       onPlacementsChanged(pagePlacements.map(item => {
         const point = moved.get(item.target.id);
@@ -232,7 +233,7 @@ export function PdfPlanPlot({
           <button type="button" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}>Fit</button>
         </div>
       </div>
-      {onPlaceTarget && (
+      {!readOnly && onPlaceTarget && (
         <div className="pdf-place-controls" role="group" aria-label="Place a project item">
           <button type="button" aria-pressed={placeKind === "fixture"}
             onClick={() => setPlaceKind(placeKind === "fixture" ? null : "fixture")}>Place fixture</button>
@@ -301,7 +302,7 @@ export function PdfPlanPlot({
                       transform: `translate(-50%, -50%) scale(${1 / zoom}) rotate(${placement.rotationDeg}deg)`,
                     }}
                     aria-label={marker ? marker.label : `${label?.label ?? `${placement.target.kind} ${placement.target.id}`}${label?.detail ? `, ${label.detail}` : ""}`}
-                    {...selection.marker(placement.target.id)}
+                    {...selection.marker(placement.target.id, readOnly)}
                   >
                     {placement.target.kind === "device" ? <DeviceDot name={label?.label ?? "Node"} detail={label?.detail} /> : marker ? <FixtureLight marker={marker} /> : <>
                       <span className="plot-lamp" />

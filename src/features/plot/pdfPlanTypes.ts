@@ -15,6 +15,8 @@ export interface PlotMarkerLabel {
 }
 
 export interface PdfPlanPlotProps extends PlotEditorInputV1, Partial<LivePlot> {
+  /** Mirror the desktop without enabling placement edits. */
+  readOnly?: boolean;
   /** Optional project pages, used for in-canvas previous/next navigation. */
   pages?: readonly PlanPageV1[];
   onPageChange?: (page: PlanPageV1) => void;

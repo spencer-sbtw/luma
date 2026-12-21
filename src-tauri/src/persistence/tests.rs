@@ -93,6 +93,13 @@ fn pdf_asset_and_page_ids_round_trip_in_a_portable_bundle() {
     let loaded = reopened.open(&path).unwrap();
     assert_eq!(loaded, project);
     assert_eq!(reopened.read_pdf(&asset.id).unwrap(), bytes);
+    assert!(reopened
+        .read_bounded_pdf(&asset.id, bytes.len() - 1)
+        .is_err());
+    assert_eq!(
+        reopened.read_bounded_pdf(&asset.id, bytes.len()).unwrap(),
+        bytes
+    );
     let archive_file = fs::File::open(&path).unwrap();
     let mut archive = zip::ZipArchive::new(archive_file).unwrap();
     let names: Vec<_> = (0..archive.len())

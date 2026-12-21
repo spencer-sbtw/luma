@@ -11,4 +11,11 @@
 
 - Found the web remote already binds strictly to loopback. Removing its access check or replacing its existing long random token with a PIN would unnecessarily expose scene controls to other local clients.
 - Added a desktop action to copy a same-machine link valid for 90 seconds and one use. The browser clears its fragment before exchange. The API requires the exact local origin and consumes the ticket before providing the existing session token. Manual sign-in and desktop-only live arming still work as before.
-- Verified: 42 Rust library tests (Windows GNU, offline, no desktop features), Rust formatting, 163 frontend tests plus lint, type check and web build. No live lighting output or physical equipment tested. Desktop binary type-check was started separately; native GUI sign-in is not yet verified.
+- Verified: 42 Rust library tests (Windows GNU, offline, no desktop features), Rust formatting, 163 frontend tests plus lint, type check and web build. No live lighting output or physical equipment tested. The later issue #3 desktop binary check also compiled this code; native GUI sign-in is not yet verified.
+
+## #3: browser venue rendering
+
+- The browser only received styled fixture marks in a grid. It could not see PDF pages, canonical placements, nodes, or fixtures with unresolved profiles.
+- The local browser follows the selected desktop PDF page, renders existing placements read-only, and shows node and fixture positions on the fallback grid. Levels poll independently; the layout refreshes only when the desktop changes it. The legacy fixture/levels response remains available.
+- The current PDF is served only after the existing local authorization and a matching asset ID check, with a 32 MiB browser read limit. The desktop PDF limit is unchanged. Larger plans still need the desktop view.
+- Verified on the Surface: 43 offline Rust library tests, GNU desktop binary type-check, and the full frontend gate with 165 tests. Synthetic tests exercised authenticated routes and mocked browser rendering; no real venue files, GUI end-to-end playback, or hardware used.
