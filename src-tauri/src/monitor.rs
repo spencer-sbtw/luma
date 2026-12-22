@@ -1,6 +1,7 @@
 use crate::sacn::Receiver;
 use schemars::JsonSchema;
 use serde::Serialize;
+use std::net::Ipv4Addr;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -60,7 +61,30 @@ impl Monitor {
         universes: &[u16],
         multicast: bool,
     ) -> Result<(), &'static str> {
+        self.start_on(address, universes, multicast, "0.0.0.0")
+    }
+
+    pub fn start_on(
+        &self,
+        address: &str,
+        universes: &[u16],
+        multicast: bool,
+        interface: &str,
+    ) -> Result<(), &'static str> {
+        let interface: Ipv4Addr = interface.parse().map_err(|_| "invalid_interface")?;
+        if !interface.is_unspecified() && !(1..=223).contains(&interface.octets()[0]) {
+            return Err("invalid_interface");
+        }
         let mut state = self.0.lock().map_err(|_| "unavailable")?;
+        if let Some(receiver) = state.receiver.as_ref() {
+            if receiver.interface() != interface {
+                if receiver.capturing() {
+                    return Err("capture_active");
+                }
+                state.receiver = None; // Release old memberships before joining the new interface.
+                state.previewing = false;
+            }
+        }
         if let Some(receiver) = state.receiver.as_mut() {
             receiver
                 .subscribe(address, universes, multicast)
@@ -72,7 +96,8 @@ impl Monitor {
                     }
                 })?;
         } else {
-            let mut receiver = Receiver::bind(address, universes).map_err(|_| "bind_failed")?;
+            let mut receiver =
+                Receiver::bind_on(address, universes, interface).map_err(|_| "bind_failed")?;
             if multicast {
                 receiver
                     .subscribe(address, universes, true)
@@ -136,6 +161,15 @@ impl Monitor {
             .as_ref()
             .map(Receiver::snapshot)
             .unwrap_or_default()
+    }
+
+    pub fn diagnostics(&self) -> Result<crate::sacn::ReceiveDiagnostics, &'static str> {
+        let state = self.0.lock().map_err(|_| "unavailable")?;
+        state
+            .receiver
+            .as_ref()
+            .map(Receiver::diagnostics)
+            .ok_or("inactive")
     }
 
     pub fn sources(&self, universe: u16) -> Result<Vec<crate::sacn::SourceSample>, &'static str> {

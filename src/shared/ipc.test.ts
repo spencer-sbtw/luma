@@ -54,3 +54,20 @@ it("requests and validates the versioned show importer response", async () => {
   await expect(chooseShow()).rejects.toThrow();
   expect(invoke.mock.calls).toEqual(Array(3).fill(["preview_show_v1"]));
 });
+
+it("forwards an explicit receive interface and validates read-only packet counters", async () => {
+  invoke.mockClear();
+  const stats = {
+    interface: "127.0.0.1", groups: [1], total: 8, loopback: 8, accepted: 3,
+    preview: 1, synchronized: 1, nonDmx: 1, invalid: 0, unsubscribed: 1, staleOrDuplicate: 1,
+  };
+  invoke.mockResolvedValueOnce(null).mockResolvedValueOnce(stats)
+    .mockResolvedValueOnce({ ...stats, total: 4294967296 });
+  await input.start("0.0.0.0", [1], false, "127.0.0.1");
+  await expect(input.diagnostics?.()).resolves.toEqual(stats);
+  await expect(input.diagnostics?.()).rejects.toThrow();
+  expect(invoke.mock.calls).toEqual([
+    ["start_input_v1", { address: "0.0.0.0", universes: [1], multicast: false, multicastInterface: "127.0.0.1" }],
+    ["read_input_diagnostics_v1"], ["read_input_diagnostics_v1"],
+  ]);
+});

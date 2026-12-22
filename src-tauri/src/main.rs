@@ -381,8 +381,21 @@ fn start_input_v1(
     address: String,
     universes: Vec<u16>,
     multicast: Option<bool>,
+    multicast_interface: Option<String>,
 ) -> Result<(), &'static str> {
-    monitor.start(&address, &universes, multicast.unwrap_or(false))
+    monitor.start_on(
+        &address,
+        &universes,
+        multicast.unwrap_or(false),
+        multicast_interface.as_deref().unwrap_or("0.0.0.0"),
+    )
+}
+
+#[tauri::command]
+fn read_input_diagnostics_v1(
+    monitor: State<'_, Arc<Monitor>>,
+) -> Result<luma::sacn::ReceiveDiagnostics, &'static str> {
+    monitor.diagnostics()
 }
 
 #[tauri::command]
@@ -483,6 +496,7 @@ fn main() {
         start_input_v1,
         read_input_v1,
         read_input_sources_v1,
+        read_input_diagnostics_v1,
         stop_input_v1,
         smoke_ready
     ]);
@@ -504,6 +518,7 @@ fn main() {
         start_input_v1,
         read_input_v1,
         read_input_sources_v1,
+        read_input_diagnostics_v1,
         stop_input_v1
     ]);
     builder

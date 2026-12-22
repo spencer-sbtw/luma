@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { z } from "zod";
 import { previewSchema } from "../domain/dmxlan";
 import type { BrowserVenue } from "../domain/browserVenue";
-import { framesSchema, sourcesSchema, type Input } from "../domain/frames";
+import { framesSchema, receiveDiagnosticsSchema, sourcesSchema, type Input } from "../domain/frames";
 import { parseWorkspace, type Workspace } from "../domain/workspace";
 import { showSchema } from "../domain/show";
 import {
@@ -134,9 +134,11 @@ export async function loadWorkspace(): Promise<Workspace> {
 }
 
 export const input: Input = {
-  start: (address, universes, multicast) => invoke<void>("start_input_v1", {
+  start: (address, universes, multicast, multicastInterface) => invoke<void>("start_input_v1", {
     address, universes, ...(multicast === undefined ? {} : { multicast }),
+    ...(multicastInterface === undefined ? {} : { multicastInterface }),
   }),
+  diagnostics: async () => receiveDiagnosticsSchema.parse(await invoke<unknown>("read_input_diagnostics_v1")),
   read: async () => framesSchema.parse(await invoke<unknown>("read_input_v1")),
   sources: async universe => sourcesSchema.parse(await invoke<unknown>("read_input_sources_v1", { universe })),
   stop: () => invoke<void>("stop_input_v1"),

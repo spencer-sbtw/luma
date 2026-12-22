@@ -261,3 +261,69 @@ fn failed_join_rolls_back_only_new_groups() {
     assert_eq!(active, BTreeSet::from([1]));
     assert_eq!(changes, [(2, true), (3, true), (2, false)]);
 }
+
+#[test]
+fn wildcard_udp_listener_receives_same_host_unicast_and_explains_filtered_frames() {
+    // The ephemeral port is not the application's sACN port; nothing goes to a lighting network.
+    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
+    let local = (Ipv4Addr::LOCALHOST, socket.local_addr().unwrap().port());
+    let mut receiver = Receiver::from_socket(socket, &[1], Ipv4Addr::LOCALHOST).unwrap();
+    let sender = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let valid = fixture(1, &[12, 42]);
+    let mut preview = valid.clone();
+    preview[112] = 0x80;
+    let mut synced = valid.clone();
+    synced[110] = 1;
+    let mut non_dmx = valid.clone();
+    non_dmx[125] = 0xdd;
+    let wrong_universe = fixture(2, &[79]);
+    let empty_slots = fixture(1, &[]);
+    for data in [
+        &valid,
+        &preview,
+        &synced,
+        &non_dmx,
+        &wrong_universe,
+        &empty_slots,
+        &valid,
+    ] {
+        sender.send_to(data, local).unwrap();
+    }
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while receiver.diagnostics().total < 7 && Instant::now() < deadline {
+        receiver.drain().unwrap();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let stats = serde_json::to_value(receiver.diagnostics()).unwrap();
+    assert_eq!(stats["interface"], "127.0.0.1");
+    assert_eq!(stats["total"], 7);
+    assert_eq!(stats["loopback"], 7);
+    assert_eq!(stats["accepted"], 1);
+    assert_eq!(stats["preview"], 1);
+    assert_eq!(stats["synchronized"], 1);
+    assert_eq!(stats["nonDmx"], 1);
+    assert_eq!(stats["invalid"], 1);
+    assert_eq!(stats["unsubscribed"], 1);
+    assert_eq!(stats["staleOrDuplicate"], 1);
+    assert_eq!(receiver.preview()[0].slots, [12, 42]);
+    let rows = serde_json::to_value(receiver.sources(1)).unwrap();
+    assert_eq!(rows[0]["ip"], "127.0.0.1");
+}
+
+#[test]
+fn scene_capture_uses_only_sources_observed_since_recording_started() {
+    let now = Instant::now();
+    let mut streams = Streams::new(&[1]);
+    let pre_record = fixture(1, &[111]);
+    streams.receive(&pre_record, now);
+    let start = now + Duration::from_millis(1);
+    assert_eq!(streams.samples(start)[0].slots, [111]);
+    assert!(streams.snapshot_since(1..2, start, Some(start)).is_empty());
+    let mut new = fixture(1, &[12]);
+    new[111] = 1;
+    streams.receive(&new, start);
+    assert_eq!(
+        streams.snapshot_since(1..2, start, Some(start)),
+        [(1, vec![12])]
+    );
+}

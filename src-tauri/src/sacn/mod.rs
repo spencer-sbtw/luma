@@ -12,7 +12,7 @@ use std::io::{self, ErrorKind};
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 use std::time::Instant;
 pub use streams::SourceSample;
-use streams::{Streams, LOSS};
+use streams::{Outcome, Streams, LOSS};
 
 pub struct Sample {
     pub universe: u16,
@@ -28,13 +28,16 @@ pub struct Receiver {
     recording: std::ops::Range<u16>,
     preview_multicast: bool,
     recording_multicast: bool,
+    recording_since: Option<Instant>,
     groups: BTreeSet<u16>,
+    interface: Ipv4Addr,
 }
 
 struct Sampler {
     streams: Streams,
     last_poll: Instant,
     discarding: bool,
+    diagnostics: ReceiveDiagnostics,
 }
 
 fn validate(address: &str, universes: &[u16]) -> io::Result<Ipv4Addr> {
@@ -51,7 +54,51 @@ fn validate(address: &str, universes: &[u16]) -> io::Result<Ipv4Addr> {
     Ok(ip)
 }
 
+/// Local counters only; no packet contents or unbounded history.
+#[derive(Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReceiveDiagnostics {
+    interface: String,
+    groups: Vec<u16>,
+    total: u32,
+    loopback: u32,
+    accepted: u32,
+    preview: u32,
+    synchronized: u32,
+    non_dmx: u32,
+    invalid: u32,
+    unsubscribed: u32,
+    stale_or_duplicate: u32,
+}
+fn inc(n: &mut u32) {
+    *n = n.saturating_add(1);
+}
+impl ReceiveDiagnostics {
+    fn outcome(&mut self, outcome: Outcome) {
+        use packet::Rejection::*;
+        inc(match outcome {
+            Outcome::Accepted => &mut self.accepted,
+            Outcome::Rejected(Invalid) => &mut self.invalid,
+            Outcome::Rejected(Preview) => &mut self.preview,
+            Outcome::Rejected(Synchronized) => &mut self.synchronized,
+            Outcome::Rejected(NonDmx) => &mut self.non_dmx,
+            Outcome::Unsubscribed => &mut self.unsubscribed,
+            Outcome::Ignored => &mut self.stale_or_duplicate,
+        });
+    }
+}
+
 impl Receiver {
+    pub(crate) fn interface(&self) -> Ipv4Addr {
+        self.interface
+    }
+    pub(crate) fn diagnostics(&self) -> ReceiveDiagnostics {
+        let mut info = self.sampler.diagnostics.clone();
+        info.interface = self.interface.to_string();
+        info.groups = self.groups.iter().copied().collect();
+        info
+    }
+
     pub fn subscribe(
         &mut self,
         address: &str,
@@ -75,8 +122,20 @@ impl Receiver {
     }
 
     pub fn bind(address: &str, universes: &[u16]) -> io::Result<Self> {
+        Self::bind_on(address, universes, Ipv4Addr::UNSPECIFIED)
+    }
+
+    pub(crate) fn bind_on(
+        address: &str,
+        universes: &[u16],
+        interface: Ipv4Addr,
+    ) -> io::Result<Self> {
         let ip = validate(address, universes)?;
         let socket = UdpSocket::bind((ip, 5568))?;
+        Self::from_socket(socket, universes, interface)
+    }
+
+    fn from_socket(socket: UdpSocket, universes: &[u16], interface: Ipv4Addr) -> io::Result<Self> {
         socket.set_nonblocking(true)?;
         // Platforms with lower socket buffer ceilings can still receive.
         let _ = socket2::SockRef::from(&socket).set_recv_buffer_size(4 * 1024 * 1024);
@@ -86,7 +145,9 @@ impl Receiver {
             recording: 0..0,
             preview_multicast: false,
             recording_multicast: false,
+            recording_since: None,
             groups: BTreeSet::new(),
+            interface,
             sampler: Sampler::new(universes, Instant::now()),
         })
     }
@@ -106,7 +167,7 @@ impl Receiver {
             desired.extend(recording);
         }
         let socket = &self.socket;
-        let interface = Ipv4Addr::UNSPECIFIED;
+        let interface = self.interface;
         sync_groups(&mut self.groups, &desired, |u, join| {
             if join {
                 socket.join_multicast_v4(&output::group(u), &interface)
@@ -150,6 +211,7 @@ impl Receiver {
         )?;
         self.recording = range;
         self.recording_multicast = multicast;
+        self.recording_since = Some(Instant::now());
         self.refresh();
         Ok(())
     }
@@ -158,13 +220,16 @@ impl Receiver {
         let _ = self.update_groups(&self.preview.clone(), self.preview_multicast, 0..0, false);
         self.recording = 0..0;
         self.recording_multicast = false;
+        self.recording_since = None;
         self.refresh();
     }
 
     pub(crate) fn snapshot(&self) -> Vec<(u16, Vec<u8>)> {
-        self.sampler
-            .streams
-            .snapshot(self.recording.clone(), Instant::now())
+        self.sampler.streams.snapshot_since(
+            self.recording.clone(),
+            Instant::now(),
+            self.recording_since,
+        )
     }
 
     pub(crate) fn preview(&self) -> Vec<Sample> {
@@ -221,6 +286,7 @@ impl Sampler {
             streams: Streams::new(universes),
             last_poll: now,
             discarding: false,
+            diagnostics: ReceiveDiagnostics::default(),
         }
     }
 
@@ -246,17 +312,28 @@ impl Sampler {
         let mut buf = [0; 639]; // one byte beyond the largest supported packet
         for _ in 0..128 {
             match read(&mut buf) {
-                Ok((n, from)) if !self.discarding => {
-                    self.streams.receive_from(&buf[..n], now, from)
+                Ok((n, from)) => {
+                    inc(&mut self.diagnostics.total);
+                    if from.is_some_and(|ip| ip.is_loopback()) {
+                        inc(&mut self.diagnostics.loopback);
+                    }
+                    if self.discarding {
+                        inc(&mut self.diagnostics.stale_or_duplicate);
+                    } else {
+                        self.diagnostics
+                            .outcome(self.streams.receive_from(&buf[..n], now, from));
+                    }
                 }
-                Ok(_) => {}
                 Err(e) if e.kind() == ErrorKind::WouldBlock => {
                     self.discarding = false;
                     return Ok(false);
                 }
                 // Winsock reports oversized UDP datagrams as WSAEMSGSIZE.
                 #[cfg(windows)]
-                Err(e) if e.raw_os_error() == Some(10040) => {}
+                Err(e) if e.raw_os_error() == Some(10040) => {
+                    inc(&mut self.diagnostics.total);
+                    inc(&mut self.diagnostics.invalid);
+                }
                 Err(e) if e.kind() == ErrorKind::Interrupted => {}
                 Err(e) => return Err(e),
             }

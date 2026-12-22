@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add multicast interface selection and bounded receive diagnostics to explain localhost, preview, synchronized, wrong-universe and invalid sACN packets.
+
 - Save completed scene recordings with the project, including their timing and DMX levels. Opening a project never arms playback.
 
 - Scene recording listens for multicast and unicast by default, with an explicit unicast-only option. Live playback also prefills multicast but still requires arming and confirmation.

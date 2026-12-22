@@ -75,3 +75,27 @@ it("switches receive mode without stopping the shared socket", async () => {
   expect(input.start).toHaveBeenLastCalledWith("0.0.0.0", [1]);
   expect(input.stop).not.toHaveBeenCalled();
 });
+
+it("retries a multicast adapter change without stopping an active capture", async () => {
+  vi.useFakeTimers();
+  const input = {
+    start: vi.fn().mockResolvedValue(undefined),
+    read: vi.fn().mockResolvedValue([]),
+    stop: vi.fn().mockResolvedValue(undefined),
+  };
+  const { result, rerender } = renderHook(
+    ({ address }: { address?: string }) => useInput(input, "1", false, address),
+    { initialProps: { address: undefined as string | undefined } },
+  );
+  await advance();
+  input.start.mockRejectedValueOnce("capture_active");
+  rerender({ address: "127.0.0.1" });
+  await advance();
+  expect(input.start).toHaveBeenLastCalledWith("0.0.0.0", [1], false, "127.0.0.1");
+  expect(result.current.error).toContain("Stop scene recording");
+  expect(input.stop).not.toHaveBeenCalled();
+  await advance(2000);
+  expect(input.start).toHaveBeenCalledTimes(3);
+  expect(result.current.phase).toBe("Listening");
+  expect(input.stop).not.toHaveBeenCalled();
+});

@@ -36,6 +36,13 @@ pub struct SourceSample {
 
 pub(super) struct Streams(BTreeMap<u16, Universe>);
 
+pub(super) enum Outcome {
+    Accepted,
+    Rejected(packet::Rejection),
+    Unsubscribed,
+    Ignored,
+}
+
 fn age_ms(now: Instant, seen: Instant) -> u32 {
     now.duration_since(seen).as_millis().min(u32::MAX as u128) as u32
 }
@@ -45,17 +52,17 @@ fn late(sequence: u8, last: u8) -> bool {
 }
 
 impl Universe {
-    fn observe(&mut self, data: &packet::Data<'_>, now: Instant, ip: Option<IpAddr>) {
+    fn observe(&mut self, data: &packet::Data<'_>, now: Instant, ip: Option<IpAddr>) -> bool {
         self.observed
             .retain(|_, source| now.duration_since(source.seen) < LOSS);
         if let Some(source) = self.observed.get(&data.cid) {
             if now.duration_since(source.seen) < LOSS && late(data.sequence, source.sequence) {
-                return;
+                return false;
             }
         }
         if data.terminated {
             self.observed.remove(&data.cid);
-            return;
+            return true;
         }
 
         let existing = self.observed.get(&data.cid);
@@ -71,10 +78,10 @@ impl Universe {
                     Reverse(**cid),
                 )
             }) else {
-                return;
+                return false;
             };
             if now.duration_since(weakest.seen) < LOSS && weakest.priority >= data.priority {
-                return;
+                return false;
             }
             self.observed.remove(&weak);
         }
@@ -95,12 +102,24 @@ impl Universe {
                 slots: data.slots.to_vec(),
             },
         );
+        true
     }
 
     fn automatic(&self, now: Instant) -> Option<(&[u8; 16], &Source)> {
+        self.automatic_since(now, None)
+    }
+
+    fn automatic_since(
+        &self,
+        now: Instant,
+        since: Option<Instant>,
+    ) -> Option<(&[u8; 16], &Source)> {
         self.observed
             .iter()
-            .filter(|(_, source)| now.duration_since(source.seen) < LOSS)
+            .filter(|(_, source)| {
+                now.duration_since(source.seen) < LOSS
+                    && since.is_none_or(|since| source.seen >= since)
+            })
             .min_by_key(|(cid, source)| (Reverse(source.priority), source.first, **cid))
     }
 }
@@ -127,22 +146,37 @@ impl Streams {
         self.receive_from(bytes, now, None);
     }
 
-    pub fn receive_from(&mut self, bytes: &[u8], now: Instant, ip: Option<IpAddr>) {
-        let Some(data) = packet::parse(bytes) else {
-            return;
+    pub fn receive_from(&mut self, bytes: &[u8], now: Instant, ip: Option<IpAddr>) -> Outcome {
+        let data = match packet::decode(bytes) {
+            Ok(data) => data,
+            Err(reason) => return Outcome::Rejected(reason),
         };
         let Some(universe) = self.0.get_mut(&data.universe) else {
-            return;
+            return Outcome::Unsubscribed;
         };
-        universe.observe(&data, now, ip);
+        if universe.observe(&data, now, ip) {
+            Outcome::Accepted
+        } else {
+            Outcome::Ignored
+        }
     }
 
+    #[cfg(test)]
     pub fn snapshot(&self, range: std::ops::Range<u16>, now: Instant) -> Vec<(u16, Vec<u8>)> {
+        self.snapshot_since(range, now, None)
+    }
+
+    pub(super) fn snapshot_since(
+        &self,
+        range: std::ops::Range<u16>,
+        now: Instant,
+        since: Option<Instant>,
+    ) -> Vec<(u16, Vec<u8>)> {
         self.0
             .range(range)
             .filter_map(|(&u, state)| {
                 state
-                    .automatic(now)
+                    .automatic_since(now, since)
                     .map(|(_, source)| (u, source.slots.clone()))
             })
             .collect()

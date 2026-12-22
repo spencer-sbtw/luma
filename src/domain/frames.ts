@@ -23,9 +23,26 @@ export const sourceSchema = z.strictObject({
 export const sourcesSchema = z.array(sourceSchema).max(8);
 export type SacnSource = z.infer<typeof sourceSchema>;
 
+const diagnosticCount = z.int().min(0).max(4294967295);
+export const receiveDiagnosticsSchema = z.strictObject({
+  interface: z.ipv4(),
+  groups: z.array(z.int().min(1).max(maxUniverse)).max(528),
+  total: diagnosticCount,
+  loopback: diagnosticCount,
+  accepted: diagnosticCount,
+  preview: diagnosticCount,
+  synchronized: diagnosticCount,
+  nonDmx: diagnosticCount,
+  invalid: diagnosticCount,
+  unsubscribed: diagnosticCount,
+  staleOrDuplicate: diagnosticCount,
+});
+export type ReceiveDiagnostics = z.infer<typeof receiveDiagnosticsSchema>;
+
 export interface Input {
+  diagnostics?(): Promise<ReceiveDiagnostics>;
   sources?(universe: number): Promise<readonly SacnSource[]>;
-  start(address: string, universes: readonly number[], multicast?: boolean): Promise<void>;
+  start(address: string, universes: readonly number[], multicast?: boolean, multicastInterface?: string): Promise<void>;
   read(): Promise<readonly Frame[]>;
   stop(): Promise<void>;
 }

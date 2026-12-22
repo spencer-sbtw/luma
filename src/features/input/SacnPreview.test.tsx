@@ -46,3 +46,37 @@ it("lists sources and pins only the preview display", async () => {
   fireEvent.change(screen.getByLabelText("Displayed sender"), { target: { value: "" } });
   expect(screen.getByLabelText("DMX slots").firstChild?.textContent).toBe("1 100");
 });
+
+it("applies an IPv4 multicast interface only on explicit submit", () => {
+  const onApply = vi.fn();
+  render(<SacnPreview universe={1} onUniverse={vi.fn()} onClose={vi.fn()} multicast={false}
+    onMulticast={vi.fn()} onMulticastInterface={onApply} frames={[]} />);
+  expect(screen.getByText(/Unicast listens on all IPv4 addresses/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Multicast interface"), { target: { value: "ipv4" } });
+  const interfaceInput = screen.getByLabelText("Local IPv4 address");
+  const apply = screen.getByRole("button", { name: "Apply interface" });
+  fireEvent.change(interfaceInput, { target: { value: "239.255.0.1" } });
+  fireEvent.click(apply);
+  expect(screen.getByRole("alert").textContent).toContain("local IPv4 address");
+  expect(onApply).not.toHaveBeenCalled();
+  fireEvent.change(interfaceInput, { target: { value: "127.0.0.1" } });
+  expect(onApply).not.toHaveBeenCalled();
+  fireEvent.click(apply);
+  expect(onApply).toHaveBeenLastCalledWith("127.0.0.1");
+  fireEvent.change(screen.getByLabelText("Multicast interface"), { target: { value: "auto" } });
+  fireEvent.click(apply);
+  expect(onApply).toHaveBeenLastCalledWith("0.0.0.0");
+});
+
+it("distinguishes loopback arrivals from accepted frames in receive diagnostics", async () => {
+  const readDiagnostics = vi.fn().mockResolvedValue({
+    interface: "127.0.0.1", groups: [1], total: 9, loopback: 9, accepted: 2,
+    preview: 1, synchronized: 1, nonDmx: 1, invalid: 1, unsubscribed: 2, staleOrDuplicate: 1,
+  });
+  render(<SacnPreview universe={1} onUniverse={vi.fn()} onClose={vi.fn()} multicast
+    onMulticast={vi.fn()} readDiagnostics={readDiagnostics} frames={[]} />);
+  expect(await screen.findByText(/9 datagrams, 9 from loopback, 2 accepted/)).toBeTruthy();
+  expect(screen.getByText(/Multicast interface: 127.0.0.1. Joined groups: 1/)).toBeTruthy();
+  expect(screen.getByText(/2 unsubscribed universe/)).toBeTruthy();
+  expect(screen.getByText(/no current signal/)).toBeTruthy();
+});
