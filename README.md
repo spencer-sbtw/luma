@@ -4,7 +4,7 @@ Luma is a desktop lighting network and plot editor in development. It opens on a
 
 ## Scene recorder and browser
 
-Open **Scenes → Browser access** to find the local URL and token. The [scene and API guide](docs/SCENES.md) covers recording, output priority, pause, looping, authorization and limitations. Scene recording and playback are desktop-only in the right sidebar; the browser is a read-only venue monitor. Recordings last until desktop exit.
+Open **Scenes → Browser access** to find the local URL and token. The [scene and API guide](docs/SCENES.md) covers recording, output priority, pause, looping, authorization and limitations. Scene recording and playback are desktop-only in the right sidebar; the browser is a read-only venue monitor. Completed takes are included when you save a project; reopening never arms output.
 
 ## Open Fixture Library
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Save completed scene recordings with the project, including their timing and DMX levels. Opening a project never arms playback.
+
 - Scene recording listens for multicast and unicast by default, with an explicit unicast-only option. Live playback also prefills multicast but still requires arming and confirmation.
 
 - List active sACN senders per preview universe, show the highest-priority source automatically, or pin a sender without affecting recording. Scenes records the highest-priority active sender separately for each universe.

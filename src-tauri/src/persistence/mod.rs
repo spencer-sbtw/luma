@@ -4,6 +4,8 @@ mod recent;
 mod tests;
 mod validate;
 
+use crate::scenes::{SceneLibrary, Scenes};
+
 use serde::{de, Deserializer};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -278,6 +280,7 @@ pub(crate) fn error(code: ProjectErrorCodeV1, message: &'static str) -> ProjectE
 pub struct ProjectStore {
     inner: Arc<Mutex<Session>>,
     recent_file: Option<Arc<PathBuf>>,
+    scenes: Option<Scenes>,
 }
 
 #[derive(Default)]
@@ -292,6 +295,11 @@ impl ProjectStore {
             recent_file: Some(Arc::new(path)),
             ..Self::default()
         }
+    }
+
+    pub fn with_scenes(mut self, scenes: Scenes) -> Self {
+        self.scenes = Some(scenes);
+        self
     }
 
     pub fn restore_recent(&self) -> Result<Option<(ProjectV1, String)>, ProjectErrorV1> {
@@ -367,8 +375,15 @@ impl ProjectStore {
     }
 
     pub fn open(&self, path: &Path) -> Result<ProjectV1, ProjectErrorV1> {
-        let (project, assets) = bundle::read_bundle(path)?;
+        let (project, assets, library) = bundle::read_bundle(path)?;
         let mut session = self.lock()?;
+        if let Some(scenes) = &self.scenes {
+            scenes
+                .replace_library(library)
+                .map_err(|message| error(ProjectErrorCodeV1::Io, message))?;
+        } else if !library.is_empty() {
+            return Err(error(ProjectErrorCodeV1::Io, "Scene service unavailable."));
+        }
         session.assets = assets;
         session.current_path = Some(path.to_path_buf());
         self.remember_project(path);
@@ -409,8 +424,18 @@ impl ProjectStore {
     ) -> Result<(), ProjectErrorV1> {
         let mut session = self.lock()?;
         validate_project(project, &session.assets, None).map_err(project_invalid)?;
-        bundle::write_bundle(path, project, &session.assets)?;
+        let (library, revision) = self
+            .scenes
+            .as_ref()
+            .map(Scenes::snapshot_library)
+            .transpose()
+            .map_err(|message| error(ProjectErrorCodeV1::Io, message))?
+            .unwrap_or_default();
+        bundle::write_bundle(path, project, &session.assets, &library)?;
         if update_location {
+            if let Some(scenes) = &self.scenes {
+                scenes.mark_saved(revision);
+            }
             session.current_path = Some(path.to_path_buf());
             self.remember_project(path);
         }

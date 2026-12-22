@@ -144,3 +144,85 @@ fn rejects_invalid_requests_and_discards_empty_recordings() {
     assert!(engine.scenes.is_empty());
     assert!(engine.error.is_some());
 }
+
+#[test]
+fn project_round_trip_preserves_completed_take_and_never_restores_output() {
+    use crate::persistence::{ProjectStore, ProjectV1};
+    let project: ProjectV1 = serde_json::from_value(json!({
+        "schemaVersion": 1, "id": "00000000-0000-4000-8000-000000000001", "name": "Offline test",
+        "pdfAssets": [], "pages": [], "fixtureTypes": [], "fixtures": [],
+        "devices": [], "placements": [], "associations": []
+    }))
+    .unwrap();
+    let dir = std::env::temp_dir().join(format!(
+        "luma-scenes-{}-{:?}",
+        std::process::id(),
+        thread::current().id()
+    ));
+    std::fs::create_dir(&dir).unwrap();
+    let saved = dir.join("venue.luma");
+    let export = dir.join("export.luma");
+    let corrupt = dir.join("corrupt.luma");
+    let old = dir.join("legacy.luma");
+    ProjectStore::default()
+        .save_to(&old, &project, true)
+        .unwrap();
+    let net = Fake::default();
+    let scenes = Scenes {
+        inner: Arc::default(),
+        monitor: Arc::default(),
+    };
+    let store = ProjectStore::default().with_scenes(scenes.clone());
+    let expected;
+    {
+        let mut engine = scenes.inner.lock().unwrap();
+        engine
+            .execute(record(), true, Instant::now(), &net)
+            .unwrap();
+        let start = engine.recording.as_ref().unwrap().start;
+        engine.tick(start, &net);
+        net.level.store(42, Ordering::Relaxed);
+        engine.tick(start + Duration::from_millis(34), &net);
+        engine.finish(start + Duration::from_millis(70), &net);
+        expected = engine.scenes[0].frames.clone();
+    }
+    store.save_to(&export, &project, false).unwrap();
+    assert_eq!(scenes.run(Action::Status, true).unwrap()["unsaved"], true);
+    store.save_to(&saved, &project, true).unwrap();
+    assert_eq!(scenes.run(Action::Status, true).unwrap()["unsaved"], false);
+    {
+        let mut engine = scenes.inner.lock().unwrap();
+        engine.execute(arm(), true, Instant::now(), &net).unwrap();
+        engine
+            .execute(Action::Delete { id: 1 }, true, Instant::now(), &net)
+            .unwrap();
+    }
+    assert_eq!(store.open(&saved).unwrap(), project);
+    let state = scenes.run(Action::Status, true).unwrap();
+    assert_eq!(state["scenes"][0]["name"], "Test");
+    assert_eq!(state["unsaved"], false);
+    assert!(state["armed"].is_null());
+    assert_eq!(state["phase"], "idle");
+    assert_eq!(scenes.inner.lock().unwrap().scenes[0].frames, expected);
+    assert_eq!(net.data.load(Ordering::Relaxed), 0);
+
+    let mut damaged = std::fs::read(&saved).unwrap();
+    let magic = damaged
+        .windows(8)
+        .position(|window| window == b"LUMASC\x01\0")
+        .unwrap();
+    damaged[magic] ^= 1;
+    std::fs::write(&corrupt, damaged).unwrap();
+    assert!(store.open(&corrupt).is_err());
+    assert_eq!(store.current_path().unwrap(), Some(saved.clone()));
+    assert_eq!(scenes.inner.lock().unwrap().scenes[0].frames, expected);
+    store.open(&old).unwrap();
+    assert!(scenes.snapshot_library().unwrap().0.is_empty());
+    store.open(&export).unwrap();
+    assert_eq!(scenes.inner.lock().unwrap().scenes[0].frames, expected);
+
+    for path in [saved, export, corrupt, old] {
+        std::fs::remove_file(path).unwrap();
+    }
+    std::fs::remove_dir(dir).unwrap();
+}

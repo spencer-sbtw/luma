@@ -1,4 +1,4 @@
-//! Session scene library. One monotonic clock drives both capture and recall.
+//! Project scene library. One monotonic clock drives both capture and recall.
 use crate::{monitor::Monitor, sacn::Output};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -9,6 +9,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod archive;
+pub(crate) use archive::{SceneLibrary, ENTRY as SCENE_ENTRY, MAX_BYTES as MAX_SCENE_BYTES};
 mod playback;
 use playback::{Player, Sender};
 #[cfg(test)]
@@ -59,7 +61,7 @@ pub enum Action {
     },
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Scene {
     id: u32,
@@ -69,7 +71,7 @@ struct Scene {
     duration_ms: u64,
     received: usize,
     #[serde(skip)]
-    frames: Vec<(u64, Snapshot)>,
+    frames: Arc<Vec<(u64, Snapshot)>>,
 }
 
 struct Recording {
@@ -82,6 +84,8 @@ struct Recording {
 struct Engine {
     scenes: Vec<Scene>,
     serial: u32,
+    revision: u64,
+    saved_revision: u64,
     recording: Option<Recording>,
     player: Option<Player>,
     armed: Option<(String, u8)>,
@@ -116,6 +120,42 @@ impl Scenes {
             }
         });
         service
+    }
+
+    pub(crate) fn snapshot_library(&self) -> Result<(SceneLibrary, u64), &'static str> {
+        let engine = self
+            .inner
+            .lock()
+            .map_err(|_| "Scene service unavailable.")?;
+        if engine.recording.is_some() {
+            return Err("Stop scene recording before saving the project.");
+        }
+        Ok((SceneLibrary(engine.scenes.clone()), engine.revision))
+    }
+
+    pub(crate) fn mark_saved(&self, revision: u64) {
+        if let Ok(mut engine) = self.inner.lock() {
+            if engine.revision == revision {
+                engine.saved_revision = revision;
+            }
+        }
+    }
+
+    pub(crate) fn replace_library(&self, library: SceneLibrary) -> Result<(), &'static str> {
+        let mut engine = self
+            .inner
+            .lock()
+            .map_err(|_| "Scene service unavailable.")?;
+        if engine.recording.is_some() || engine.player.is_some() {
+            return Err("Stop scene recording or playback before opening another project.");
+        }
+        engine.armed = None;
+        engine.error = None;
+        engine.serial = library.0.iter().map(|s| s.id).max().unwrap_or(0);
+        engine.scenes = library.0;
+        engine.revision = engine.revision.wrapping_add(1);
+        engine.saved_revision = engine.revision;
+        Ok(())
     }
 
     pub fn run(&self, action: Action, desktop: bool) -> Result<Value, String> {
@@ -170,7 +210,7 @@ impl Engine {
             ("idle", None, 0, 0, 0)
         };
         json!({"phase":phase,"activeId":id,"positionMs":position.min(duration),"durationMs":duration,"received":received,
-            "scenes":self.scenes, "error":self.error,
+            "scenes":self.scenes, "error":self.error, "unsaved":self.revision != self.saved_revision,
             "armed":self.armed.as_ref().map(|(destination,priority)|json!({"destination":destination,"priority":priority}))})
     }
 
@@ -231,6 +271,7 @@ impl Engine {
                     .position(|s| s.id == id)
                     .ok_or("Unknown scene")?;
                 self.scenes.remove(index);
+                self.revision = self.revision.wrapping_add(1);
             }
             Record {
                 name,
@@ -272,7 +313,7 @@ impl Engine {
                         count,
                         received: 0,
                         duration_ms: u64::from(seconds) * 1000,
-                        frames: Vec::new(),
+                        frames: Arc::default(),
                     },
                 });
             }
@@ -325,6 +366,7 @@ impl Engine {
                     .min(now.saturating_duration_since(r.start).as_millis() as u64)
                     .max(1);
                 self.scenes.push(r.scene);
+                self.revision = self.revision.wrapping_add(1);
             }
         }
         if let Some(mut player) = self.player.take() {
@@ -346,7 +388,7 @@ impl Engine {
                 let frame = net.snapshot();
                 r.seen.extend(frame.iter().map(|(u, _)| *u));
                 let timestamp = if r.scene.frames.is_empty() { 0 } else { ms };
-                r.scene.frames.push((timestamp, frame));
+                Arc::make_mut(&mut r.scene.frames).push((timestamp, frame));
             }
         }
         if let Some(player) = &mut self.player {

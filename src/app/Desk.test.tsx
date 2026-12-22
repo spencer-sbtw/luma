@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, expect, it, vi } from "vitest";
 import { Desk } from "./Desk";
 import type { Show } from "../domain/show";
+import type { ProjectV1 } from "../domain/project";
+import * as scenesIpc from "../shared/scenes";
 
 it("moves and configures a reviewed node and undoes its import without deleting manual nodes", async () => {
   const input = { start: vi.fn().mockResolvedValue(undefined), read: vi.fn().mockResolvedValue([]), stop: vi.fn().mockResolvedValue(undefined) };
@@ -229,4 +231,71 @@ it("cancels a dirty project open and leaves the open command untouched", async (
       })],
     }),
   }));
+});
+
+it("warns before discarding unsaved scenes, then clears selection on project open", async () => {
+  const input = {
+    start: vi.fn().mockResolvedValue(undefined),
+    read: vi.fn().mockResolvedValue([]),
+    stop: vi.fn().mockResolvedValue(undefined),
+  };
+  const nextProject: ProjectV1 = {
+    schemaVersion: 1, id: "00000000-0000-4000-8000-000000000001", name: "New venue",
+    pdfAssets: [], pages: [], fixtureTypes: [], fixtures: [], devices: [], placements: [], associations: [],
+  };
+  let opened = false;
+  let unsaved = true;
+  const sceneStatus = vi.spyOn(scenesIpc, "sceneRequest").mockImplementation(async () => ({
+    phase: "idle", positionMs: 0, durationMs: 0, activeId: null, armed: null,
+    received: 0, error: null, unsaved: unsaved && !opened,
+    scenes: [{ id: 9, name: opened ? "New scene" : "Old scene", durationMs: 5000, first: 1, count: 3, received: 3 }],
+  }));
+  const openProject = vi.fn(async () => {
+    opened = true;
+    return { status: "ok" as const, value: { project: nextProject } };
+  });
+  const projectCommands = {
+    open_project_v1: openProject,
+    save_project_v1: vi.fn(async () => {
+      unsaved = false;
+      return { status: "ok" as const, value: { fileName: "Venue.luma" } };
+    }),
+    export_project_v1: vi.fn(async () => ({ status: "ok" as const, value: { fileName: "Copy.luma" } })),
+    import_pdf_v1: vi.fn(),
+    read_project_pdf_v1: vi.fn(),
+  };
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  try {
+    render(<Desk title="Venue" input={input} projectCommands={projectCommands} />);
+    await screen.findByText("Unsaved");
+    const sidebar = screen.getByRole("complementary", { name: "Fixture patch and scenes" });
+    fireEvent.click(screen.getAllByRole("button", { name: "Scenes" }).find(button => sidebar.contains(button))!);
+    const selection = await screen.findByLabelText("Recorded scenes");
+    fireEvent.change(selection, { target: { value: "9" } });
+
+    menu("File");
+    menu("Open project.");
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(openProject).not.toHaveBeenCalled();
+    expect(selection).toHaveProperty("value", "9");
+
+    menu("File");
+    menu("Export project copy.");
+    await screen.findByText("Exported a project copy as Copy.luma.");
+    expect(screen.getByText("Unsaved")).toBeTruthy();
+
+    menu("File");
+    menu("Save project.");
+    await screen.findByText("Saved");
+
+    menu("File");
+    menu("Open project.");
+    expect(confirm).toHaveBeenCalledOnce();
+    await screen.findByRole("option", { name: /New scene/ });
+    expect(screen.getByLabelText("Recorded scenes")).toHaveProperty("value", "");
+    expect(screen.queryByText("Unsaved")).toBeNull();
+  } finally {
+    sceneStatus.mockRestore();
+    confirm.mockRestore();
+  }
 });

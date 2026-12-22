@@ -1,9 +1,10 @@
 use super::*;
+use crate::scenes::{MAX_SCENE_BYTES, SCENE_ENTRY};
 use flate2::read::ZlibDecoder;
 use std::{
     collections::{HashMap, HashSet},
     fs::{self, File, OpenOptions},
-    io::{Cursor, Read, Write},
+    io::{BufReader, BufWriter, Read, Write},
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -15,9 +16,9 @@ const MAX_BUNDLE_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_PDF_PAGES: u16 = 512;
 const IO_ERROR: &str = "The project file could not be read or written.";
 
-pub(super) fn read_bundle(
-    path: &Path,
-) -> Result<(ProjectV1, HashMap<Id, Vec<u8>>), ProjectErrorV1> {
+type Bundle = (ProjectV1, HashMap<Id, Vec<u8>>, SceneLibrary);
+
+pub(super) fn read_bundle(path: &Path) -> Result<Bundle, ProjectErrorV1> {
     let metadata = fs::symlink_metadata(path).map_err(|_| {
         error(
             ProjectErrorCodeV1::Io,
@@ -30,28 +31,30 @@ pub(super) fn read_bundle(
             "The project archive exceeds the 512 MiB limit or is not a regular file.",
         ));
     }
-    let mut input = Vec::new();
-    File::open(path)
-        .and_then(|file| file.take(MAX_BUNDLE_BYTES + 1).read_to_end(&mut input))
-        .map_err(|_| {
-            error(
-                ProjectErrorCodeV1::Io,
-                "The selected project file could not be read.",
-            )
-        })?;
-    if input.len() as u64 > MAX_BUNDLE_BYTES {
+    let input = File::open(path).map_err(|_| {
+        error(
+            ProjectErrorCodeV1::Io,
+            "The selected project file could not be read.",
+        )
+    })?;
+    if input
+        .metadata()
+        .map_err(|_| error(ProjectErrorCodeV1::Io, IO_ERROR))?
+        .len()
+        > MAX_BUNDLE_BYTES
+    {
         return Err(error(
             ProjectErrorCodeV1::LimitExceeded,
             "The project archive exceeds the 512 MiB limit.",
         ));
     }
-    let mut archive = ZipArchive::new(Cursor::new(input)).map_err(|_| {
+    let mut archive = ZipArchive::new(BufReader::new(input)).map_err(|_| {
         error(
             ProjectErrorCodeV1::InvalidArchive,
             "The selected file is not a valid project archive.",
         )
     })?;
-    if archive.is_empty() || archive.len() > 33 {
+    if archive.is_empty() || archive.len() > 34 {
         return Err(error(
             ProjectErrorCodeV1::InvalidArchive,
             "The project archive has an invalid entry count.",
@@ -90,7 +93,7 @@ pub(super) fn read_bundle(
             ));
         }
         let name = entry.name();
-        if name != "manifest.json" && !valid_asset_entry_name(name) {
+        if name != "manifest.json" && name != SCENE_ENTRY && !valid_asset_entry_name(name) {
             return Err(error(
                 ProjectErrorCodeV1::InvalidArchive,
                 "The project archive contains an unexpected entry name.",
@@ -142,7 +145,8 @@ pub(super) fn read_bundle(
             "The project archive is missing a referenced PDF asset.",
         ));
     }
-    if names.len() != referenced.len() + 1 {
+    let has_scenes = names.contains(SCENE_ENTRY);
+    if names.len() != referenced.len() + 1 + usize::from(has_scenes) {
         return Err(error(
             ProjectErrorCodeV1::InvalidArchive,
             "The project archive has unexpected or unreferenced entries.",
@@ -182,7 +186,26 @@ pub(super) fn read_bundle(
             issues: Some(issues.into_iter().take(128).collect()),
         }
     })?;
-    Ok((manifest.project, assets))
+    let scenes = if has_scenes {
+        let mut entry = archive.by_name(SCENE_ENTRY).map_err(|_| scene_invalid())?;
+        if entry.size() > MAX_SCENE_BYTES {
+            return Err(error(
+                ProjectErrorCodeV1::LimitExceeded,
+                "Scene recordings exceed the project limit.",
+            ));
+        }
+        SceneLibrary::read(&mut entry).map_err(|_| scene_invalid())?
+    } else {
+        SceneLibrary::default()
+    };
+    Ok((manifest.project, assets, scenes))
+}
+
+fn scene_invalid() -> ProjectErrorV1 {
+    error(
+        ProjectErrorCodeV1::InvalidArchive,
+        "Saved scene data is invalid or damaged.",
+    )
 }
 
 fn inspect_version(value: &serde_json::Value) -> Result<(), ProjectErrorV1> {
@@ -234,7 +257,7 @@ fn valid_asset_entry_name(name: &str) -> bool {
 }
 
 fn read_entry(
-    archive: &mut ZipArchive<Cursor<Vec<u8>>>,
+    archive: &mut ZipArchive<BufReader<File>>,
     name: &str,
     max_bytes: u64,
 ) -> Result<Vec<u8>, ProjectErrorV1> {
@@ -274,6 +297,7 @@ pub(super) fn write_bundle(
     destination: &Path,
     project: &ProjectV1,
     assets: &HashMap<Id, Vec<u8>>,
+    scenes: &SceneLibrary,
 ) -> Result<(), ProjectErrorV1> {
     if let Ok(metadata) = fs::symlink_metadata(destination) {
         if !metadata.is_file() || metadata.file_type().is_symlink() {
@@ -314,7 +338,12 @@ pub(super) fn write_bundle(
         })?;
         total = total.saturating_add(bytes.len() as u64);
     }
-    if total > MAX_BUNDLE_BYTES {
+    let scene_bytes = if scenes.is_empty() {
+        0
+    } else {
+        scenes.encoded_len()
+    };
+    if scene_bytes > MAX_SCENE_BYTES || total.saturating_add(scene_bytes) > MAX_BUNDLE_BYTES {
         return Err(error(
             ProjectErrorCodeV1::LimitExceeded,
             "The project bundle exceeds the 512 MiB limit.",
@@ -345,6 +374,14 @@ pub(super) fn write_bundle(
                 .start_file(format!("assets/{}.pdf", asset.id), options)
                 .map_err(|_| IO_ERROR)?;
             writer.write_all(bytes).map_err(|_| IO_ERROR)?;
+        }
+        if !scenes.is_empty() {
+            writer
+                .start_file(SCENE_ENTRY, options)
+                .map_err(|_| IO_ERROR)?;
+            let mut buffered = BufWriter::new(&mut writer);
+            scenes.write(&mut buffered).map_err(|_| IO_ERROR)?;
+            buffered.flush().map_err(|_| IO_ERROR)?;
         }
         let file = writer.finish().map_err(|_| IO_ERROR)?;
         file.sync_all().map_err(|_| IO_ERROR)?;

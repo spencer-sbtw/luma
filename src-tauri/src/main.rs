@@ -430,7 +430,7 @@ fn main() {
             let assets=app.asset_resolver();
             let project_store = app.path().app_local_data_dir().ok()
                 .map(|dir| ProjectStore::with_recent_file(dir.join("recent-project.json")))
-                .unwrap_or_default();
+                .unwrap_or_default().with_scenes(scenes.clone());
             let web_store = project_store.clone();
             app.manage(project_store);
             let pdf_state = plot.clone();

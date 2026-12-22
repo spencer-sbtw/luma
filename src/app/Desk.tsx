@@ -108,6 +108,8 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
   function togglePreview() { setShowPatch(true); setSidebar(previewOpen ? "patch" : "sacn"); }
   const dialog = useRef<HTMLDialogElement>(null);
   const [scenePhase, setScenePhase] = useState("idle");
+  const [sceneUnsaved, setSceneUnsaved] = useState(false);
+  const [sceneProjectGeneration, setSceneProjectGeneration] = useState(0);
   const [panel, setPanel] = useState("");
   function inspect(name: string) {
     setPanel(name);
@@ -119,7 +121,7 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
     setShowPatch(true);
     requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".patch-editor input")?.focus());
   }
-  const dirty = JSON.stringify(project) !== baseline;
+  const dirty = sceneUnsaved || JSON.stringify(project) !== baseline;
   const universes = [...new Set(fixtures.map(f => f.universe))].sort((a, b) => a - b);
   const monitor = useInput(input, previewUniverseKey(universes, previewOpen ? previewUniverse : null), monitorMulticast);
   const selectedDevice = project.devices.find(device => device.id === selectedId);
@@ -267,6 +269,9 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
       return;
     }
     nodes.reset();
+    setSceneUnsaved(false);
+    setScenePhase("idle");
+    setSceneProjectGeneration(generation => generation + 1);
     setProject(result.value.project);
     fromProject(result.value.project);
     setBaseline(JSON.stringify(result.value.project));
@@ -491,7 +496,7 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
               <button aria-pressed={sidebar === "scenes"} onClick={showScenes}>Scenes</button>
               <button aria-pressed={previewOpen} onClick={togglePreview}>sACN preview</button>
             </div>
-            <div hidden={sidebar !== "scenes"}><SceneConsole onPhase={setScenePhase} /></div>
+            <div hidden={sidebar !== "scenes"}><SceneConsole key={sceneProjectGeneration} onPhase={setScenePhase} onUnsavedChange={setSceneUnsaved} /></div>
             {previewOpen && <SacnPreview universe={previewUniverse} onUniverse={setPreviewUniverse}
               frames={monitor.frames} onClose={togglePreview}
               multicast={monitorMulticast} onMulticast={setMonitorMulticast}

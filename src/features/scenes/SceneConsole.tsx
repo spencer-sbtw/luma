@@ -39,9 +39,10 @@ const time = (ms: number) => (ms / 1000).toFixed(2) + " s";
 
 type Props = {
   onPhase?: (phase: string) => void;
+  onUnsavedChange?: (unsaved: boolean) => void;
 };
 
-export function SceneConsole({ onPhase }: Props) {
+export function SceneConsole({ onPhase, onUnsavedChange }: Props) {
   const [state, setState] = useState<SceneState>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -54,6 +55,10 @@ export function SceneConsole({ onPhase }: Props) {
   useEffect(() => {
     if (phase) onPhase?.(offline ? "unknown" : phase);
   }, [phase, offline, onPhase]);
+  const unsaved = state && (state.unsaved ?? false);
+  useEffect(() => {
+    if (unsaved !== undefined) onUnsavedChange?.(unsaved);
+  }, [unsaved, onUnsavedChange]);
 
   useEffect(() => {
     if (busy) return;
@@ -95,7 +100,7 @@ export function SceneConsole({ onPhase }: Props) {
   const idle = state?.phase === "idle" && !offline && !busy;
   const feedback = error || state?.error;
   return <section className="scene-console" aria-label="Scenes">
-    <div><h2>Scenes</h2><span>Session only</span></div>
+    <div><h2>Scenes</h2><span>{state?.unsaved ? "Unsaved scene changes" : "Saved with project"}</span></div>
     <Access />
     {offline && <p role="alert">Status unavailable. Check the connection. Output may still be active.</p>}
     {feedback && <p role="alert">{feedback}</p>}

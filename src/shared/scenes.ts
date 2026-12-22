@@ -17,7 +17,7 @@ const state = z.object({
     id: natural, name: z.string(), durationMs: natural, first: natural, count: natural, received: natural,
   })),
   armed: z.object({ destination: z.string(), priority: natural }).nullable(),
-  error: z.string().nullable(), received: natural,
+  error: z.string().nullable(), received: natural, unsaved: z.boolean().optional(),
 });
 export type SceneState = z.infer<typeof state>;
 
