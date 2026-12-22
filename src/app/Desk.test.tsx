@@ -264,7 +264,7 @@ it("warns before discarding unsaved scenes, then clears selection on project ope
     import_pdf_v1: vi.fn(),
     read_project_pdf_v1: vi.fn(),
   };
-  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const confirm = vi.spyOn(window, "confirm").mockClear().mockReturnValue(false);
   try {
     render(<Desk title="Venue" input={input} projectCommands={projectCommands} />);
     await screen.findByText("Unsaved");
