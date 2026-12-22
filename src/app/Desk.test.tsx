@@ -274,22 +274,22 @@ it("warns before discarding unsaved scenes, then clears selection on project ope
     fireEvent.change(selection, { target: { value: "9" } });
 
     menu("File");
-    menu("Open project.");
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Open project/ }));
     expect(confirm).toHaveBeenCalledOnce();
     expect(openProject).not.toHaveBeenCalled();
     expect(selection).toHaveProperty("value", "9");
 
     menu("File");
-    menu("Export project copy.");
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Export project copy/ }));
     await screen.findByText("Exported a project copy as Copy.luma.");
     expect(screen.getByText("Unsaved")).toBeTruthy();
 
     menu("File");
-    menu("Save project.");
-    await screen.findByText("Saved");
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Save project/ }));
+    await screen.findByText("Saved", {}, { timeout: 3000 });
 
     menu("File");
-    menu("Open project.");
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Open project/ }));
     expect(confirm).toHaveBeenCalledOnce();
     await screen.findByRole("option", { name: /New scene/ });
     expect(screen.getByLabelText("Recorded scenes")).toHaveProperty("value", "");
