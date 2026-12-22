@@ -29,7 +29,7 @@ pub struct Output {
 }
 
 impl Output {
-    pub fn new(destination: &str, priority: u8) -> io::Result<Self> {
+    pub fn new(destination: &str, priority: u8, output_interface: &str) -> io::Result<Self> {
         let destination = destination_ip(destination)?;
         if priority > 200 {
             return Err(ErrorKind::InvalidInput.into());
@@ -38,7 +38,18 @@ impl Output {
         getrandom::fill(&mut cid).map_err(|_| io::Error::other("source identifier unavailable"))?;
         cid[6] = (cid[6] & 15) | 64;
         cid[8] = (cid[8] & 63) | 128;
-        let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
+        let interface: Ipv4Addr = output_interface
+            .parse()
+            .map_err(|_| ErrorKind::InvalidInput)?;
+        if !(1..=223).contains(&interface.octets()[0]) {
+            return Err(ErrorKind::InvalidInput.into());
+        }
+        // Bind to the selected local source for unicast; explicitly select the
+        // outgoing adapter for multicast rather than relying on the OS route.
+        let socket = UdpSocket::bind((interface, 0))?;
+        if destination.is_none() {
+            socket2::SockRef::from(&socket).set_multicast_if_v4(&interface)?;
+        }
         socket.set_nonblocking(true)?;
         socket.set_multicast_loop_v4(false)?;
         Ok(Self {
@@ -103,6 +114,23 @@ fn encode(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn output_binds_explicit_interface_without_sending() {
+        let unicast = Output::new("127.0.0.1", 100, "127.0.0.1").unwrap();
+        assert_eq!(
+            unicast.socket.local_addr().unwrap().ip(),
+            Ipv4Addr::LOCALHOST
+        );
+        let multicast = Output::new("multicast", 100, "127.0.0.1").unwrap();
+        assert_eq!(
+            multicast.socket.local_addr().unwrap().ip(),
+            Ipv4Addr::LOCALHOST
+        );
+        for invalid in ["", "0.0.0.0", "239.255.0.1", "bad"] {
+            assert!(Output::new("multicast", 100, invalid).is_err());
+        }
+    }
+
     #[test]
     fn wire_boundaries_and_termination() {
         let cid = [42; 16];

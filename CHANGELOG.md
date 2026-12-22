@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Require an explicit local IPv4 output interface before arming Scenes; multicast no longer uses an implicit system route.
+
 - Add multicast interface selection and bounded receive diagnostics to explain localhost, preview, synchronized, wrong-universe and invalid sACN packets.
 
 - Save completed scene recordings with the project, including their timing and DMX levels. Opening a project never arms playback.

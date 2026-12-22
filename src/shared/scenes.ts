@@ -3,10 +3,10 @@ import { z } from "zod";
 
 export type SceneAction =
   | { op: "status" | "stop" | "pause" | "disarm" }
-  | { op: "resume"; id: number; destination: string; priority: number }
+  | { op: "resume"; id: number; destination: string; priority: number; outputInterface: string }
   | { op: "record"; name: string; first: number; count: number; multicast: boolean; seconds: number }
-  | { op: "arm"; destination: string; priority: number }
-  | { op: "play"; id: number; offsetMs: number; loop: boolean; destination: string; priority: number }
+  | { op: "arm"; destination: string; priority: number; outputInterface: string }
+  | { op: "play"; id: number; offsetMs: number; loop: boolean; destination: string; priority: number; outputInterface: string }
   | { op: "delete"; id: number };
 
 const natural = z.number().int().nonnegative();
@@ -16,7 +16,7 @@ const state = z.object({
   scenes: z.array(z.object({
     id: natural, name: z.string(), durationMs: natural, first: natural, count: natural, received: natural,
   })),
-  armed: z.object({ destination: z.string(), priority: natural }).nullable(),
+  armed: z.object({ destination: z.string(), priority: natural, outputInterface: z.ipv4() }).nullable(),
   error: z.string().nullable(), received: natural, unsaved: z.boolean().optional(),
 });
 export type SceneState = z.infer<typeof state>;

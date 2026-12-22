@@ -30,7 +30,15 @@ impl Network for Fake {
             .map(|u| (u, vec![self.level.load(Ordering::Relaxed) as u8; 512]))
             .collect()
     }
-    fn output(&self, _: &str, _: u8) -> Result<Box<dyn Sender>, &'static str> {
+    fn output(
+        &self,
+        _: &str,
+        _: u8,
+        output_interface: &str,
+    ) -> Result<Box<dyn Sender>, &'static str> {
+        if output_interface != "127.0.0.1" {
+            return Err("Wrong fake output interface");
+        }
         Ok(Box::new(self.clone()))
     }
 }
@@ -47,6 +55,7 @@ fn record() -> Action {
 fn arm() -> Action {
     Action::Arm {
         destination: "multicast".into(),
+        output_interface: "127.0.0.1".into(),
         priority: 110,
     }
 }
@@ -56,6 +65,7 @@ fn play() -> Action {
         offset_ms: 0,
         repeat: true,
         destination: "multicast".into(),
+        output_interface: "127.0.0.1".into(),
         priority: 110,
     }
 }
@@ -80,6 +90,19 @@ fn records_and_replays_300_full_universes_on_a_simulated_clock() {
     assert!(engine.execute(arm(), false, at(3000), &net).is_err());
     engine.execute(arm(), true, at(3000), &net).unwrap();
     assert_eq!(net.data.load(Ordering::Relaxed), 0);
+    assert_eq!(
+        engine.status(at(3000))["armed"]["outputInterface"],
+        "127.0.0.1"
+    );
+    let mut wrong = play();
+    if let Action::Play {
+        output_interface, ..
+    } = &mut wrong
+    {
+        *output_interface = "127.0.0.2".into();
+    }
+    assert!(engine.execute(wrong, true, at(3000), &net).is_err());
+    assert!(engine.player.is_none());
     engine.execute(play(), false, at(3000), &net).unwrap();
     engine.tick(at(4000), &net);
     assert_eq!(net.level.load(Ordering::Relaxed), 30);
@@ -91,6 +114,7 @@ fn records_and_replays_300_full_universes_on_a_simulated_clock() {
     let resume = |priority| Action::Resume {
         id: 1,
         destination: "multicast".into(),
+        output_interface: "127.0.0.1".into(),
         priority,
     };
     assert!(engine.execute(resume(100), false, at(5000), &net).is_err());
@@ -116,6 +140,7 @@ fn rejects_invalid_requests_and_discards_empty_recordings() {
     for action in [
         Action::Arm {
             destination: "multicast".into(),
+            output_interface: "127.0.0.1".into(),
             priority: 201,
         },
         Action::Record {

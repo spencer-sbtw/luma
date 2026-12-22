@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { z } from "zod";
 import {
   sceneRequest, webAccess, webSignInLink, type SceneAction, type SceneState, type WebAccess,
 } from "../../shared/scenes";
@@ -96,7 +97,7 @@ export function SceneConsole({ onPhase, onUnsavedChange }: Props) {
   const scene = state?.scenes.find(item => item.id === selection);
   const active = state?.scenes.find(item => item.id === state.activeId);
   const output = state?.armed;
-  const target = output ? output.destination + " at priority " + output.priority : "disarmed";
+  const target = output ? output.destination + " via " + output.outputInterface + " at priority " + output.priority : "disarmed";
   const idle = state?.phase === "idle" && !offline && !busy;
   const feedback = error || state?.error;
   return <section className="scene-console" aria-label="Scenes">
@@ -126,6 +127,12 @@ export function SceneConsole({ onPhase, onUnsavedChange }: Props) {
           const data = new FormData(event.currentTarget);
           const destination = String(data.get("destination")).trim();
           const priority = Number(data.get("priority"));
+          const outputInterface = String(data.get("outputInterface")).trim();
+          const firstOctet = Number(outputInterface.split(".")[0]);
+          if (!z.ipv4().safeParse(outputInterface).success || firstOctet < 1 || firstOctet > 223) {
+            setError("Enter the local IPv4 address of the output adapter (not the node address).");
+            return;
+          }
           const parts = destination.split(".");
           if (destination !== "multicast" && (parts.length !== 4 ||
             parts.some(part => !/^(0|[1-9]\d{0,2})$/.test(part) || Number(part) > 255) ||
@@ -133,10 +140,12 @@ export function SceneConsole({ onPhase, onUnsavedChange }: Props) {
             setError("Enter a unicast IPv4 address or multicast.");
             return;
           }
-          if (window.confirm(`Arm live sACN to ${destination} at priority ${priority}? Only the desktop can start output.`))
-            void run({ op: "arm", destination, priority });
+          if (window.confirm(`Arm live sACN to ${destination} via ${outputInterface} at priority ${priority}? Only the desktop can start output.`))
+            void run({ op: "arm", destination, priority, outputInterface });
         }}>
           <label>Destination<input name="destination" defaultValue="multicast" required placeholder="IPv4 or multicast" /></label>
+          <label>Output interface (local IPv4)<input name="outputInterface" required placeholder="e.g. 192.168.1.20" /></label>
+          <small>Enter the IP of this computer's lighting network adapter. No automatic fallback. Receive interface is separate.</small>
           <label>Priority<input type="number" name="priority" min="0" max="200" defaultValue="100" required /></label>
           <button disabled={!idle}>Arm output</button>
         </form>
@@ -181,7 +190,7 @@ export function SceneConsole({ onPhase, onUnsavedChange }: Props) {
         <label><input type="checkbox" checked={loop} onChange={event => repeat(event.target.checked)} /> Loop</label>
         <button disabled={!idle || !output} onClick={() => {
           if (output && window.confirm(`Send live sACN to ${target}? ${scene.name}, U${scene.first}–${scene.first + scene.count - 1}, from ${time(offset)}${loop ? ", looping" : ""}.`))
-            void run({ op: "play", id: scene.id, offsetMs: offset, loop, destination: output.destination, priority: output.priority });
+            void run({ op: "play", id: scene.id, offsetMs: offset, loop, destination: output.destination, priority: output.priority, outputInterface: output.outputInterface });
         }}>Play live</button>
         {!output && <span>Arm output on the desktop to play.</span>}
       </div>}

@@ -35,6 +35,8 @@ pub enum Action {
         id: u32,
         destination: String,
         priority: u8,
+        #[serde(default)]
+        output_interface: String,
     },
     Disarm,
     Record {
@@ -48,6 +50,8 @@ pub enum Action {
         id: u32,
         destination: String,
         priority: u8,
+        #[serde(default)]
+        output_interface: String,
         offset_ms: u64,
         #[serde(rename = "loop")]
         repeat: bool,
@@ -58,6 +62,8 @@ pub enum Action {
     Arm {
         destination: String,
         priority: u8,
+        #[serde(default)]
+        output_interface: String,
     },
 }
 
@@ -88,7 +94,7 @@ struct Engine {
     saved_revision: u64,
     recording: Option<Recording>,
     player: Option<Player>,
-    armed: Option<(String, u8)>,
+    armed: Option<(String, u8, String)>,
     error: Option<&'static str>,
 }
 
@@ -169,7 +175,12 @@ trait Network {
     fn begin(&self, first: u16, count: u16, multicast: bool) -> Result<(), &'static str>;
     fn snapshot(&self) -> Snapshot;
     fn end(&self);
-    fn output(&self, dest: &str, priority: u8) -> Result<Box<dyn Sender>, &'static str>;
+    fn output(
+        &self,
+        dest: &str,
+        priority: u8,
+        output_interface: &str,
+    ) -> Result<Box<dyn Sender>, &'static str>;
 }
 impl Network for Monitor {
     fn begin(&self, first: u16, count: u16, multicast: bool) -> Result<(), &'static str> {
@@ -181,10 +192,15 @@ impl Network for Monitor {
     fn end(&self) {
         self.end_capture();
     }
-    fn output(&self, dest: &str, priority: u8) -> Result<Box<dyn Sender>, &'static str> {
-        Output::new(dest, priority)
+    fn output(
+        &self,
+        dest: &str,
+        priority: u8,
+        output_interface: &str,
+    ) -> Result<Box<dyn Sender>, &'static str> {
+        Output::new(dest, priority, output_interface)
             .map(|o| Box::new(o) as Box<dyn Sender>)
-            .map_err(|_| "Invalid or unavailable sACN destination")
+            .map_err(|_| "Invalid or unavailable sACN destination or output interface")
     }
 }
 
@@ -211,7 +227,7 @@ impl Engine {
         };
         json!({"phase":phase,"activeId":id,"positionMs":position.min(duration),"durationMs":duration,"received":received,
             "scenes":self.scenes, "error":self.error, "unsaved":self.revision != self.saved_revision,
-            "armed":self.armed.as_ref().map(|(destination,priority)|json!({"destination":destination,"priority":priority}))})
+            "armed":self.armed.as_ref().map(|(destination,priority,output_interface)|json!({"destination":destination,"priority":priority,"outputInterface":output_interface}))})
     }
 
     fn execute(
@@ -240,11 +256,12 @@ impl Engine {
                 id,
                 destination,
                 priority,
+                output_interface,
             } => {
                 let player = self.player.as_mut().ok_or("No active playback")?;
                 if !player.paused
                     || player.id != id
-                    || self.armed.as_ref() != Some(&(destination, priority))
+                    || self.armed.as_ref() != Some(&(destination, priority, output_interface))
                 {
                     return Err("Paused scene or output changed. Review before resuming.");
                 }
@@ -254,15 +271,22 @@ impl Engine {
             Arm {
                 destination,
                 priority,
+                output_interface,
             } => {
                 if !desktop {
                     return Err("Arm output in the desktop app");
                 }
-                if priority > 200 || destination.len() > 15 {
-                    return Err("Invalid priority or destination");
+                if priority > 200
+                    || destination.len() > 15
+                    || output_interface.is_empty()
+                    || output_interface.len() > 15
+                {
+                    return Err(
+                        "Choose a valid priority, destination and local output IPv4 address",
+                    );
                 }
-                net.output(&destination, priority)?;
-                self.armed = Some((destination, priority));
+                net.output(&destination, priority, &output_interface)?;
+                self.armed = Some((destination, priority, output_interface));
             }
             Delete { id } => {
                 let index = self
@@ -323,12 +347,13 @@ impl Engine {
                 repeat,
                 destination,
                 priority: expected,
+                output_interface,
             } => {
-                let (dest, priority) = self
+                let (dest, priority, interface) = self
                     .armed
                     .as_ref()
                     .ok_or("Arm output on the desktop before recall")?;
-                if *dest != destination || *priority != expected {
+                if *dest != destination || *priority != expected || *interface != output_interface {
                     return Err("Armed output changed. Review the target again.");
                 }
                 let scene = self
@@ -344,7 +369,7 @@ impl Engine {
                     now,
                     offset_ms,
                     repeat,
-                    net.output(dest, *priority)?,
+                    net.output(dest, *priority, interface)?,
                 ));
             }
         }
