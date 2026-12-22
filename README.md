@@ -1,6 +1,6 @@
 # Luma
 
-Luma is a desktop lighting network and plot editor in development. It opens on a venue plan with an empty patch. Use **File → Import → PDF plan** to put a PDF behind the fixtures. **File → Import** also opens MA2 XML, MVR, GDTF and dmXLAN review. **Edit** creates fixtures or focuses the patch. **View** toggles the patch and opens node lists and release notes. Save the project to retain PDF pages and their placements. Positions on the blank grid are session-only until a PDF is added.
+Luma is a desktop lighting network and plot editor in development. It opens on a venue plan with an empty patch. Use **File → Import → PDF plan** to put a PDF behind the fixtures. **File → Import** also opens MA2 XML, MVR, GDTF and dmXLAN review. **Edit** creates fixtures or focuses the patch. **View** toggles the patch and opens node lists and release notes. Save the project to retain fixture profiles and applied patch, node settings and addresses, blank-grid positions, PDF pages and placements, and completed scene recordings.
 
 ## Scene recorder and browser
 
@@ -32,13 +32,13 @@ Right-click a selected marker or use **Arrange**. Align left, right, top, bottom
 
 Use **Edit → New node** or import a reviewed dmXLAN selection. Select a labelled dot on the grid or PDF to open the node patch. Drag it or use the arrow keys to move it. Use **Edit → Edit nodes** to reach the node selector. Set the name, model, port direction and logical output binding, then **Apply changes**. Unapplied drafts remain available while switching markers. The desktop never writes these settings to hardware.
 
-Node settings are stored in the project. Grid positions are temporary until you add a PDF. **File → Import → PDF plan** places existing grid markers on the first imported page, preserving their relative positions. Save the project to retain PDF placements.
+Node settings and blank-grid positions are stored in the project. **File → Import → PDF plan** places existing grid markers on the first imported page, preserving their relative positions. Save the project to retain PDF placements.
 
 ### Import dmXLAN nodes
 
 Under **File → Import → dmXLAN**, choose **Choose dmXLAN file** and select a UTF-8 XML `.dxl` project with file version 4.0 (up to 2 MiB). Review the name, address, model, label, source coordinates and primary port bindings. Expand each node to see raw values and unsupported details. Select eligible entries, then **Add selected**. **Undo last import** restores the previous inventory.
 
-Source details and imported IP addresses last for the session. Relative source coordinates are fitted to the plan, with automatic placement for missing or coincident positions. Supported sACN outputs become logical project bindings. Unverified Art-Net IDs stay unresolved. Duplicate names or addresses block additions. Check renamed or readdressed devices manually. See [format support and limitations](docs/engineering/adr/0004-dmxlan-import.md).
+Imported IP addresses are stored as offline project metadata. The raw import review is not part of the showfile. Relative source coordinates are fitted to the plan, with automatic placement for missing or coincident positions. Supported sACN outputs become logical project bindings. Unverified Art-Net IDs stay unresolved. Duplicate names or addresses block additions. Check renamed or readdressed devices manually. See [format support and limitations](docs/engineering/adr/0004-dmxlan-import.md).
 
 ## Local development
 

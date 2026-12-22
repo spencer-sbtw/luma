@@ -52,12 +52,23 @@ export const patchBreakV1Schema = z.strictObject({
   protocolAddress: protocolAddressV1Schema,
 });
 
+const gridPosition = z.strictObject({
+  x: z.number().finite().min(0).max(100),
+  y: z.number().finite().min(0).max(100),
+});
+const offlineIpv4 = z.ipv4().refine(ip => {
+  const first = Number(ip.split(".")[0]);
+  return first > 0 && first < 224 && first !== 127;
+});
+
 export const fixtureV1Schema = z.strictObject({
   id: projectIdSchema,
   name,
   typeId: boundedText(512).min(1).regex(/\S/),
   modeId: boundedText(512).min(1).regex(/\S/),
   patchBreaks: z.array(patchBreakV1Schema).max(32),
+  gridPosition: gridPosition.optional(),
+  source: boundedText(512).min(1).regex(/\S/).optional(),
 });
 
 export const devicePortV1Schema = z.strictObject({
@@ -71,6 +82,8 @@ export const deviceV1Schema = z.strictObject({
   name,
   vendor: optionalText.optional(),
   model: optionalText.optional(),
+  gridPosition: gridPosition.optional(),
+  offlineIp: offlineIpv4.optional(),
   ports: z.array(devicePortV1Schema).max(64),
 });
 
@@ -136,7 +149,6 @@ export const projectV1Schema = z.strictObject(projectShape).superRefine((project
   });
 
   const typeIds = new Set<string>();
-  const modeIds = new Set<string>();
   const modesByType = new Map<string, Set<string>>();
   let modeCount = 0;
   project.fixtureTypes.forEach((type, ti) => {
@@ -145,8 +157,7 @@ export const projectV1Schema = z.strictObject(projectShape).superRefine((project
     const typeModes = new Set<string>();
     type.modes.forEach((mode, mi) => {
       modeCount++;
-      if (modeIds.has(mode.id)) ctx.addIssue({ code: "custom", path: ["fixtureTypes", ti, "modes", mi, "id"], message: "Duplicate fixture mode ID" });
-      modeIds.add(mode.id);
+      if (typeModes.has(mode.id)) ctx.addIssue({ code: "custom", path: ["fixtureTypes", ti, "modes", mi, "id"], message: "Duplicate fixture mode ID within the same type" });
       typeModes.add(mode.id);
       for (const [attribute, slot] of Object.entries(mode.channels)) {
         if (slot > mode.footprint) {

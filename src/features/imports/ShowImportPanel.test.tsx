@@ -59,3 +59,21 @@ it("surfaces known format limitations without exposing arbitrary error details",
   expect(alert.textContent).not.toContain("private path");
   expect(alert.textContent).toContain("under 64 MiB");
 });
+
+it("imports standalone MA2 profiles without implying a zero-fixture failure", async () => {
+  const ma2: Show = {
+    profiles: [{ key: "ma2:Example Wash", name: "Example Wash", mode: "14 channel", footprint: 14, channels: { intensity: 10, red: 4, green: 5, blue: 6, white: 7 } }],
+    fixtures: [], warnings: ["Unmapped channels are excluded from visualisation."],
+  };
+  const onImport = vi.fn(() => ({ profileCount: 1, fixtureCount: 0, warnings: ma2.warnings }));
+  const onOpenPatch = vi.fn();
+  render(<ShowImportPanel choose={async () => ma2} onImport={onImport} onOpenPatch={onOpenPatch} />);
+  fireEvent.click(screen.getByRole("button", { name: /Choose MA2 XML/ }));
+  await screen.findByText("Import preview");
+  fireEvent.click(screen.getByRole("button", { name: "Import fixture types (1)" }));
+  expect(onImport).toHaveBeenCalledWith(ma2, new Set());
+  expect(screen.getByRole("status").textContent).toContain("Imported 1 fixture type(s).");
+  expect(screen.getByRole("status").textContent).toContain("Unmapped channels");
+  fireEvent.click(screen.getByRole("button", { name: "Open fixture patch" }));
+  expect(onOpenPatch).toHaveBeenCalledOnce();
+});

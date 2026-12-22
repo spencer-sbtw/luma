@@ -109,6 +109,15 @@
       "required": ["id", "breakNumber", "address", "footprint", "protocolAddress"],
       "additionalProperties": false
     },
+    "gridPosition": {
+      "type": "object",
+      "properties": {
+        "x": { "type": "number", "minimum": 0, "maximum": 100 },
+        "y": { "type": "number", "minimum": 0, "maximum": 100 }
+      },
+      "required": ["x", "y"],
+      "additionalProperties": false
+    },
     "fixture": {
       "type": "object",
       "properties": {
@@ -116,7 +125,9 @@
         "name": { "$ref": "#/$defs/name" },
         "typeId": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S" },
         "modeId": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S" },
-        "patchBreaks": { "type": "array", "items": { "$ref": "#/$defs/patchBreak" }, "maxItems": 32 }
+        "patchBreaks": { "type": "array", "items": { "$ref": "#/$defs/patchBreak" }, "maxItems": 32 },
+        "gridPosition": { "$ref": "#/$defs/gridPosition" },
+        "source": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S" }
       },
       "required": ["id", "name", "typeId", "modeId", "patchBreaks"],
       "additionalProperties": false
@@ -144,6 +155,8 @@
         "name": { "$ref": "#/$defs/name" },
         "vendor": { "$ref": "#/$defs/optionalText" },
         "model": { "$ref": "#/$defs/optionalText" },
+        "gridPosition": { "$ref": "#/$defs/gridPosition" },
+        "offlineIp": { "type": "string", "format": "ipv4" },
         "ports": { "type": "array", "items": { "$ref": "#/$defs/devicePort" }, "maxItems": 64 }
       },
       "required": ["id", "name", "ports"],

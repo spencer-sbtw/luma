@@ -53,7 +53,7 @@ export function FixturePlot({ readOnly, fixtures, frames, selectedId, onSelect, 
       {nodes.length > 0 && <NodeSummary nodes={nodes} />}
       <p>{readOnly ? "Read-only fixture positions · Select a marker to inspect levels." : items.length ? "Drag a box or Shift-click to select. Right-click to arrange."
         : "Add fixtures in the patch editor or choose File > Import to load a PDF plan."}</p>
-      {devices.length > 0 && <p>Grid positions last for this session. Add a PDF to save positions with the project.</p>}
+      {!readOnly && items.length > 0 && <p>Save the project to keep grid positions.</p>}
       <div className="plot-field" {...selection.field}>
         {selection.controls}
         <div className="plot-plane" ref={plane}>

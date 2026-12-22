@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   maxUniverse, modeFor, newFixture, nextPosition, profiles as defaults, validateFixture, type Fixture,
 } from "../../domain/fixtures";
@@ -10,13 +10,15 @@ type Props = {
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   onChange: (fixtures: Fixture[]) => void;
+  onDraftCount?: (count: number) => void;
 };
 
-export function PatchEditor({ fixtures, selectedId, onSelect, onChange, library: profiles = defaults }: Props) {
+export function PatchEditor({ fixtures, selectedId, onSelect, onChange, onDraftCount, library: profiles = defaults }: Props) {
   const title = useId();
   const selector = useRef<HTMLSelectElement>(null);
   const [next, setNext] = useState(() => newFixture(fixtures, profiles));
   const [drafts, setDrafts] = useState(new Map<string, Fixture>());
+  useEffect(() => { onDraftCount?.(drafts.size); }, [drafts.size, onDraftCount]);
   const selected = fixtures.find(item => item.id === selectedId);
   const base = selected ?? next;
   const draft = drafts.get(base.id) ?? base;

@@ -86,6 +86,8 @@ fn large_fixture_projects_round_trip_without_truncation() {
             type_id: "test".into(),
             mode_id: "test".into(),
             patch_breaks: vec![],
+            grid_position: None,
+            source: None,
         });
     }
     let dir = temp_dir("large-fixture-bundle");
@@ -331,4 +333,57 @@ fn imports_compact_page_tree_with_count_before_type_from_disk() {
     assert_eq!(reopened.open(&path).unwrap(), project);
     assert_eq!(reopened.read_pdf(&asset.id).unwrap(), bytes);
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn grid_patch_profiles_and_offline_ip_round_trip_without_pdf() {
+    let mut project = empty_project();
+    for name in ["TypeA", "TypeB"] {
+        project.fixture_types.push(FixtureTypeV1 {
+            id: name.into(),
+            name: name.into(),
+            modes: vec![FixtureModeV1 {
+                id: "Standard".into(),
+                name: "Standard".into(),
+                footprint: 1,
+                channels: [(FixtureAttributeV1::Intensity, 1)].into(),
+            }],
+        });
+    }
+    project.fixtures.push(FixtureV1 {
+        id: id(2),
+        name: "Key light".into(),
+        type_id: "TypeA".into(),
+        mode_id: "Standard".into(),
+        patch_breaks: vec![PatchBreakV1 {
+            id: id(3),
+            break_number: 1,
+            address: 4,
+            footprint: 1,
+            protocol_address: ProtocolAddressV1::Sacn { universe: 7 },
+        }],
+        grid_position: Some(GridPositionV1 { x: 10.25, y: 32.5 }),
+        source: Some("fixture-import-key".into()),
+    });
+    project.devices.push(DeviceV1 {
+        id: id(4),
+        name: "Rack".into(),
+        vendor: None,
+        model: None,
+        ports: vec![],
+        offline_ip: Some("192.0.2.5".parse().unwrap()),
+        grid_position: Some(GridPositionV1 { x: 47.0, y: 62.0 }),
+    });
+
+    let dir = temp_dir("grid-round-trip");
+    let path = dir.join("show.luma");
+    let store = ProjectStore::default();
+    store.save_to(&path, &project, true).unwrap();
+    assert_eq!(ProjectStore::default().open(&path).unwrap(), project);
+    let mut invalid = project.clone();
+    invalid.fixtures[0].grid_position.as_mut().unwrap().x = 101.0;
+    assert!(store.save_to(&path, &invalid, true).is_err());
+    assert_eq!(ProjectStore::default().open(&path).unwrap(), project);
+    fs::remove_file(path).unwrap();
+    fs::remove_dir(dir).unwrap();
 }

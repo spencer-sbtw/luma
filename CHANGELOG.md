@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Persist grid fixture and node positions, fixture source identity and offline node addresses; prevent silent loss of unapplied edits. Clarify standalone MA2 fixture-type import and how to patch the imported profile.
+
 - Require an explicit local IPv4 output interface before arming Scenes; multicast no longer uses an implicit system route.
 
 - Add multicast interface selection and bounded receive diagnostics to explain localhost, preview, synchronized, wrong-universe and invalid sACN packets.

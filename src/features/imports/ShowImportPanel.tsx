@@ -5,6 +5,7 @@ import "./imports.css";
 
 type Props = {
   choose: () => Promise<Show | null>;
+  onOpenPatch?: () => void;
   onImport: (show: Show, selectedFixtures: ReadonlySet<number>) => {
     profileCount: number;
     fixtureCount: number;
@@ -39,18 +40,20 @@ function importError(cause: unknown) {
     : "Could not read that file. Choose a supported MA2 XML, MVR, or GDTF file under 64 MiB.";
 }
 
-export function ShowImportPanel({ choose, onImport }: Props) {
+export function ShowImportPanel({ choose, onImport, onOpenPatch }: Props) {
   const [preview, setPreview] = useState<Show | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [universeMap, setUniverseMap] = useState<Map<number, string>>(new Map());
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [importedProfileOnly, setImportedProfileOnly] = useState(false);
 
   async function open() {
     setBusy(true);
     setError("");
     setMessage("");
+    setImportedProfileOnly(false);
     try {
       const result = await choose();
       if (result) {
@@ -81,9 +84,13 @@ export function ShowImportPanel({ choose, onImport }: Props) {
       };
       const result = onImport(mapped, selected);
       setPreview(null);
-      setMessage(`Imported ${result.profileCount} fixture type(s) and ${result.fixtureCount} patched fixture(s).`);
+      const profileOnly = result.profileCount > 0 && result.fixtureCount === 0;
+      setImportedProfileOnly(profileOnly);
+      const success = profileOnly
+        ? `Imported ${result.profileCount} fixture type(s). Open Fixture patch, select the imported profile and mode, then enter the universe and address to add a fixture.`
+        : `Imported ${result.profileCount} fixture type(s) and ${result.fixtureCount} patched fixture(s).`;
+      setMessage(success + (result.warnings.length ? ` ${result.warnings.length} item(s) need review. ${result.warnings[0]}` : ""));
       setError("");
-      if (result.warnings.length) setMessage(`${result.warnings.length} item(s) need review. ${result.warnings[0]}`);
     } catch {
       setError("The show data could not be added. The session patch was left unchanged.");
     }
@@ -93,7 +100,7 @@ export function ShowImportPanel({ choose, onImport }: Props) {
     <section className="node-import show-import" aria-label="Show file import">
       <h2>Show file import</h2>
       <p>Preview and import grandMA2 XML patches, MVR 1.5/1.6, and GDTF 1.1/1.2 fixture types.
-        Imports stay in this session; no console or hardware is changed.</p>
+        Save the project to keep imported fixture profiles and applied patch. Import does not change the console or hardware.</p>
       {!preview ? (
         <div className="import-actions">
           <button type="button" disabled={busy} onClick={open}>Choose MA2 XML, MVR, or GDTF</button>
@@ -101,6 +108,7 @@ export function ShowImportPanel({ choose, onImport }: Props) {
       ) : (
         <div>
           <h3>Import preview</h3>
+          {preview.profiles.length > 0 && preview.fixtures.length === 0 && <p>This file contains fixture profiles, not patched instances. Import the profiles first, then choose a universe and address in Fixture patch.</p>}
           <p>{preview.profiles.length} fixture type mode(s) · {preview.fixtures.length} fixture(s)</p>
           {preview.warnings.map((warning, index) =>
             <p className="warning" key={index}>{warning}</p>
@@ -181,7 +189,7 @@ export function ShowImportPanel({ choose, onImport }: Props) {
               ))}>Select all mapped fixtures</button>
             )}
             <button type="button" disabled={!preview.profiles.length && !selected.size} onClick={apply}>
-              Import fixture types and selected fixtures ({selected.size})
+              {preview.fixtures.length === 0 ? `Import fixture types (${preview.profiles.length})` : `Import fixture types and selected fixtures (${selected.size})`}
             </button>
             <button type="button" className="secondary" onClick={() => {
               setPreview(null);
@@ -193,6 +201,7 @@ export function ShowImportPanel({ choose, onImport }: Props) {
       {busy && <p role="status">Reading show file…</p>}
       {error && <p role="alert">{error}</p>}
       {message && <p role="status">{message}</p>}
+      {importedProfileOnly && onOpenPatch && <button type="button" onClick={onOpenPatch}>Open fixture patch</button>}
     </section>
   );
 }

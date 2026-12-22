@@ -157,7 +157,6 @@ pub fn validate_project(
     }
 
     let mut type_ids = HashSet::new();
-    let mut mode_ids = HashSet::new();
     let mut modes_by_type: HashMap<&str, HashSet<&str>> = HashMap::new();
     let mut mode_count = 0usize;
     for (ti, fixture_type) in project.fixture_types.iter().enumerate() {
@@ -178,15 +177,14 @@ pub fn validate_project(
             let mode_path = format!("{path}/modes/{mi}");
             check_bounded_nonblank(&mode.id, 512, &format!("{mode_path}/id"), &mut issues);
             check_name(&mode.name, &format!("{mode_path}/name"), &mut issues);
-            if !mode_ids.insert(mode.id.as_str()) {
+            if !type_modes.insert(mode.id.as_str()) {
                 push_issue(
                     &mut issues,
                     format!("{mode_path}/id"),
                     "duplicate_mode_id",
-                    "Fixture mode IDs must be unique.",
+                    "Fixture mode IDs must be unique within each type.",
                 );
             }
-            type_modes.insert(mode.id.as_str());
             if !(1..=512).contains(&mode.footprint) {
                 push_issue(
                     &mut issues,
@@ -221,6 +219,10 @@ pub fn validate_project(
         let path = format!("fixtures/{fi}");
         add_uuid(&fixture.id, format!("{path}/id"), &mut ids, &mut issues);
         check_name(&fixture.name, &format!("{path}/name"), &mut issues);
+        validate_grid_position(fixture.grid_position.as_ref(), &path, &mut issues);
+        if let Some(source) = &fixture.source {
+            check_bounded_nonblank(source, 512, &format!("{path}/source"), &mut issues);
+        }
         check_bounded_nonblank(
             &fixture.type_id,
             512,
@@ -325,6 +327,18 @@ pub fn validate_project(
         let path = format!("devices/{di}");
         add_uuid(&device.id, format!("{path}/id"), &mut ids, &mut issues);
         check_name(&device.name, &format!("{path}/name"), &mut issues);
+        validate_grid_position(device.grid_position.as_ref(), &path, &mut issues);
+        if device.offline_ip.is_some_and(|ip| {
+            let first = ip.octets()[0];
+            first == 0 || first == 127 || first >= 224
+        }) {
+            push_issue(
+                &mut issues,
+                format!("{path}/offlineIp"),
+                "invalid_ip",
+                "Offline node IP must be unicast IPv4.",
+            );
+        }
         for (field, value) in [("vendor", &device.vendor), ("model", &device.model)] {
             if value.as_ref().is_some_and(|text| !bounded_text(text, 1024)) {
                 push_issue(
@@ -543,6 +557,21 @@ fn valid_uuid(value: &str) -> bool {
         })
         && bytes[14] == b'4'
         && matches!(bytes[19], b'8' | b'9' | b'a' | b'b')
+}
+
+fn validate_grid_position(
+    position: Option<&GridPositionV1>,
+    path: &str,
+    issues: &mut Vec<ProjectIssue>,
+) {
+    if position.is_some_and(|p| !(0.0..=100.0).contains(&p.x) || !(0.0..=100.0).contains(&p.y)) {
+        push_issue(
+            issues,
+            format!("{path}/gridPosition"),
+            "invalid_position",
+            "Grid position must be within 0 to 100 percent.",
+        );
+    }
 }
 
 fn check_name(value: &str, path: &str, issues: &mut Vec<ProjectIssue>) {

@@ -299,3 +299,100 @@ it("warns before discarding unsaved scenes, then clears selection on project ope
     confirm.mockRestore();
   }
 });
+
+it("saves moved blank-grid fixtures and nodes, and restores their patch and positions", async () => {
+  const input = {
+    start: vi.fn().mockResolvedValue(undefined), read: vi.fn().mockResolvedValue([]), stop: vi.fn().mockResolvedValue(undefined),
+  };
+  let saved: ProjectV1 | undefined;
+  const saveProject = vi.fn(async ({ project }: { project: ProjectV1 }) => {
+    saved = project;
+    return { status: "ok" as const, value: { fileName: "Grid.luma" } };
+  });
+  const projectCommands = {
+    open_project_v1: vi.fn(async () => ({ status: "ok" as const, value: { project: saved! } })),
+    save_project_v1: saveProject,
+    export_project_v1: vi.fn(),
+    import_pdf_v1: vi.fn(),
+    read_project_pdf_v1: vi.fn(),
+  };
+  render(<Desk title="Venue" input={input} projectCommands={projectCommands} />);
+  fireEvent.click(screen.getByRole("button", { name: "Add fixture" }));
+  const fixture = screen.getByRole("button", { name: /Fixture 1, universe/i });
+  fireEvent.keyDown(fixture, { key: "ArrowRight" });
+  const fixtureX = parseFloat(fixture.style.left);
+  menu("Edit");
+  menu("New node");
+  const node = screen.getByRole("button", { name: "Node 1" });
+  fireEvent.keyDown(node, { key: "ArrowRight" });
+  const nodeX = parseFloat(node.style.left);
+
+  fireEvent.change(screen.getByLabelText("Node name"), { target: { value: "Grid rack" } });
+  menu("File");
+  fireEvent.click(screen.getByRole("menuitem", { name: /^Save project/ }));
+  expect(screen.getByText("Apply or discard all fixture and node edits before saving.")).toBeTruthy();
+  expect(saveProject).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("button", { name: "Apply changes" }));
+  menu("File");
+  fireEvent.click(screen.getByRole("menuitem", { name: /^Save project/ }));
+  await screen.findByText("Saved project as Grid.luma.");
+  expect(saved?.fixtures[0]).toMatchObject({
+    name: "Fixture 1", gridPosition: { x: fixtureX },
+    patchBreaks: [{ address: 1, protocolAddress: { kind: "sacn", universe: 1 } }],
+  });
+  expect(saved?.fixtureTypes[0]).toMatchObject({ id: "dimmer" });
+  expect(saved?.devices[0]).toMatchObject({ name: "Grid rack", gridPosition: { x: nodeX } });
+  expect(saved?.pages).toEqual([]);
+
+  menu("File");
+  fireEvent.click(screen.getByRole("menuitem", { name: /^Open project/ }));
+  await screen.findByText("Project opened locally. Live output remains disarmed.");
+  expect(parseFloat(screen.getByRole("button", { name: /Fixture 1, universe/i }).style.left)).toBeCloseTo(fixtureX);
+  expect(parseFloat(screen.getByRole("button", { name: "Grid rack" }).style.left)).toBeCloseTo(nodeX);
+});
+
+it("imports an MA2 fixture type without a patch, opens the editor and saves the profile", async () => {
+  const input = { start: vi.fn().mockResolvedValue(undefined), read: vi.fn().mockResolvedValue([]), stop: vi.fn().mockResolvedValue(undefined) };
+  const name = "Intimidator Wash Zoom 450 IRC";
+  const show: Show = {
+    profiles: [{
+      key: "ma2:fixture-type", name, mode: "14 channel", footprint: 14,
+      channels: { intensity: 1, red: 2, green: 3, blue: 4, white: 5 },
+    }],
+    fixtures: [], warnings: ["One visual property needs review."],
+  };
+  const saveProject = vi.fn(async () => ({ status: "ok" as const, value: { fileName: "Profile.luma" } }));
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  HTMLDialogElement.prototype.close = function () { this.open = false; };
+  render(<Desk input={input} title="Venue" chooseShow={async () => show} projectCommands={{
+    open_project_v1: vi.fn(), save_project_v1: saveProject, export_project_v1: vi.fn(),
+    import_pdf_v1: vi.fn(), read_project_pdf_v1: vi.fn(),
+  }} />);
+  menu("File");
+  menu("Import");
+  fireEvent.click(screen.getByRole("menuitem", { name: /^MA2 XML/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Choose MA2 XML, MVR, or GDTF" }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Import fixture type/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Open fixture patch" }));
+
+  const profile = screen.getByLabelText("Profile");
+  const option = screen.getByRole<HTMLOptionElement>("option", { name });
+  fireEvent.change(profile, { target: { value: option.value } });
+  expect(screen.getByLabelText("Mode")).toHaveProperty("value", "14 channel");
+  fireEvent.click(screen.getByRole("button", { name: "Add fixture" }));
+
+  menu("File");
+  fireEvent.click(screen.getByRole("menuitem", { name: /^Save project/ }));
+  await screen.findByText("Saved project as Profile.luma.");
+  expect(saveProject).toHaveBeenCalledWith(expect.objectContaining({
+    project: expect.objectContaining({
+      fixtureTypes: expect.arrayContaining([expect.objectContaining({
+        name, modes: [expect.objectContaining({ id: "14 channel", footprint: 14 })],
+      })]),
+      fixtures: [expect.objectContaining({
+        typeId: option.value, modeId: "14 channel", patchBreaks: [expect.objectContaining({ footprint: 14 })],
+      })],
+    }),
+  }));
+});

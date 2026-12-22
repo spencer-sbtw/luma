@@ -19,30 +19,26 @@ export function usePlanNodes(
     });
   }
   const [sources, setSources] = useState<OfflineNode[]>([]);
-  const [points, setPoints] = useState<Record<string, Point>>({});
   const [revision, resetRevision] = useState(0);
   function reset() {
     setDrafts(new Map());
     setSources([]);
-    setPoints({});
     resetRevision(value => value + 1);
   }
 
   const occupied = project.placements.filter(p => p.pageId === pageId).map(p => ({ x: p.x * 100, y: p.y * 100 }));
   const plotted = project.devices.map((node, index) => {
-    const source = sources.find(item => item.id === node.id);
-    const point = points[node.id] ?? { x: 8 + index % 10 * 9, y: 88 - (Math.floor(index / 10) % 10) * 9 };
-    return { ...point, id: node.id, name: node.name, detail: source?.ip ?? node.model };
+    const point = node.gridPosition ?? { x: 8 + index % 10 * 9, y: 88 - (Math.floor(index / 10) % 10) * 9 };
+    return { ...point, id: node.id, name: node.name, detail: node.offlineIp ?? node.model };
   });
 
   function add(devices: DeviceV1[], positions: Record<string, Point>) {
     setProject(current => ({
       ...current,
-      devices: [...current.devices, ...devices],
+      devices: [...current.devices, ...devices.map(device => ({ ...device, gridPosition: positions[device.id] }))],
       placements: pageId ? [...current.placements, ...devices.map(d => nodePlacement(d.id, positions[d.id]!, pageId))]
         : current.placements,
     }));
-    setPoints(old => ({ ...old, ...positions }));
     report("");
     select(devices[0]!.id);
   }
@@ -72,8 +68,9 @@ export function usePlanNodes(
       const devices = added.map(importedDevice);
       if (project.devices.length + devices.length > maxOfflineNodes) return "This selection exceeds the project limit of 512 nodes.";
       if (devices.some(device => !deviceV1Schema.safeParse(device).success)) return "Check node names (64 characters maximum), models and ports.";
-      if (devices.some(device => project.devices.some(d => d.name.trim().toLowerCase() === device.name.toLowerCase()))) {
-        return "A node name is already in this project. Review the selection.";
+      if (devices.some(device => project.devices.some(d => d.name.trim().toLowerCase() === device.name.toLowerCase()
+        || (device.offlineIp && d.offlineIp === device.offlineIp)))) {
+        return "A node name or IP address is already in this project. Review the selection.";
       }
       add(devices, nodePositions(added, pageId ? occupied : plotted));
     }
@@ -90,13 +87,19 @@ export function usePlanNodes(
     });
     if (invalid.length && !window.confirm(`Remove ${invalid.length} logical links affected by the new port settings?`)) return false;
     setProject(current => ({
-      ...current, devices: current.devices.map(item => item.id === device.id ? device : item),
+      ...current, devices: current.devices.map(item => item.id === device.id ? { ...device, gridPosition: item.gridPosition } : item),
       associations: current.associations.filter(a => !invalid.includes(a)),
     }));
     return true;
   }
 
   return { reset, revision, drafts, changeDraft, plotted, sources, create, remove, updateInventory, apply,
-    move: (updates: Record<string, Point>) => setPoints(old => ({ ...old, ...updates })),
+    move: (updates: Record<string, Point>) => setProject(current => ({
+      ...current,
+      devices: current.devices.map(device => {
+        const gridPosition = updates[device.id];
+        return gridPosition ? { ...device, gridPosition } : device;
+      }),
+    })),
   };
 }

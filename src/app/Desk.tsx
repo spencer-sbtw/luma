@@ -60,7 +60,7 @@ function projectEditorState(saved: ProjectV1) {
   const savedLibrary: Profile[] = saved.fixtureTypes.map(type => ({
     id: type.id, name: type.name, modes: type.modes.map(mode => ({ ...mode })), source: "Project",
   }));
-  const nextLibrary = [...defaultProfiles, ...savedLibrary.filter(type =>
+  const nextLibrary = [...defaultProfiles.map(type => savedLibrary.find(saved => saved.id === type.id) ?? type), ...savedLibrary.filter(type =>
     !defaultProfiles.some(defaultType => defaultType.id === type.id),
   )];
   const nextFixtures: Fixture[] = [];
@@ -71,7 +71,9 @@ function projectEditorState(saved: ProjectV1) {
     const placement = saved.placements.find(item =>
       item.target.kind === "fixture" && item.target.id === fixture.id,
     );
-    const position = nextPosition(nextFixtures);
+    const position = placement
+      ? { x: Math.round(placement.x * 100), y: Math.round(placement.y * 100) }
+      : fixture.gridPosition ?? nextPosition(nextFixtures);
     nextFixtures.push({
       id: fixture.id,
       name: fixture.name,
@@ -79,8 +81,8 @@ function projectEditorState(saved: ProjectV1) {
       modeId: fixture.modeId,
       universe: patchBreak.protocolAddress.universe,
       address: patchBreak.address,
-      x: placement ? Math.round(placement.x * 100) : position.x,
-      y: placement ? Math.round(placement.y * 100) : position.y,
+      source: fixture.source,
+      ...position,
     });
   }
   return { nextLibrary, nextFixtures };
@@ -96,7 +98,8 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
   const [project, setProject] = useState<ProjectV1>(initialProject);
   const [selectedPageId, setSelectedPageId] = useState<string | null>(initialProject.pages[0]?.id ?? null);
   const [baseline, setBaseline] = useState(() => JSON.stringify(initialProject));
-  const [fileName, setFileName] = useState(recent?.fileName ?? "");
+  const [hasSavedProject, setHasSavedProject] = useState(Boolean(recent));
+  const [fixtureDraftCount, setFixtureDraftCount] = useState(0);
   const [projectMessage, setProjectMessage] = useState("");
   const [projectError, setProjectError] = useState(restoreWarning ?? "");
   const [showPatch, setShowPatch] = useState(true);
@@ -122,7 +125,7 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
     setShowPatch(true);
     requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".patch-editor input")?.focus());
   }
-  const dirty = sceneUnsaved || JSON.stringify(project) !== baseline;
+  const projectDirty = sceneUnsaved || JSON.stringify(project) !== baseline;
   const universes = [...new Set(fixtures.map(f => f.universe))].sort((a, b) => a - b);
   const monitor = useInput(input, previewUniverseKey(universes, previewOpen ? previewUniverse : null), monitorMulticast, multicastInterface);
   const selectedDevice = project.devices.find(device => device.id === selectedId);
@@ -203,6 +206,11 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
           typeId: fixture.profileId,
           modeId: fixture.modeId,
           patchBreaks: [patchBreak],
+          source: fixture.source ?? old?.source,
+          gridPosition: (selectedPage && old?.gridPosition) || {
+            x: Math.max(0, Math.min(100, fixture.x)),
+            y: Math.max(0, Math.min(100, fixture.y)),
+          },
         });
       }
       const unsupported = current.fixtures.filter(fixture => {
@@ -255,12 +263,24 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
     onSelect(nextFixtures[0]?.id ?? null);
   }
 
-  function currentProject() {
-    return project ?? emptyProject(title);
+  const hasDrafts = fixtureDraftCount > 0 || nodes.drafts.size > 0;
+  const dirty = projectDirty || hasDrafts;
+  const unresolved = fixtures.find(fixture => !modeFor(fixture, library));
+
+  function checkSaveReady() {
+    if (hasDrafts) {
+      setProjectError("Apply or discard all fixture and node edits before saving.");
+      return false;
+    }
+    if (unresolved) {
+      setProjectError("Resolve the fixture profile for " + unresolved.name + " in Fixture patch before saving.");
+      return false;
+    }
+    return true;
   }
 
   async function openProject() {
-    if ((dirty || nodes.drafts.size) && !window.confirm("Discard unsaved project changes and open another project?")) return;
+    if ((dirty || unresolved) && !window.confirm("Discard unsaved project changes and open another project?")) return;
     setProjectError("");
     setProjectMessage("");
     const result = await projectCommands.open_project_v1();
@@ -277,28 +297,32 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
     fromProject(result.value.project);
     setBaseline(JSON.stringify(result.value.project));
     setSelectedPageId(result.value.project.pages[0]?.id ?? null);
-    setFileName("");
-    setProjectMessage("Project opened locally. Session patch and live input remain separate.");
+    setFixtureDraftCount(0);
+    setHasSavedProject(true);
+    setProjectMessage("Project opened locally. Live output remains disarmed.");
   }
 
   async function saveProject() {
     setProjectError("");
     setProjectMessage("");
-    const result = await projectCommands.save_project_v1({ project: currentProject() });
+    if (!checkSaveReady()) return;
+    const snapshot = project;
+    const result = await projectCommands.save_project_v1({ project: snapshot });
     if (result.status === "cancelled") return;
     if (result.status === "error") {
       setProjectError(result.error.message);
       return;
     }
-    setBaseline(JSON.stringify(currentProject()));
-    setFileName(result.value.fileName);
-    setProjectMessage(`Saved project as ${result.value.fileName}. Session patch remains in memory.`);
+    setBaseline(JSON.stringify(snapshot));
+    setHasSavedProject(true);
+    setProjectMessage(`Saved project as ${result.value.fileName}.`);
   }
 
   async function exportProject() {
     setProjectError("");
     setProjectMessage("");
-    const result = await projectCommands.export_project_v1({ project: currentProject() });
+    if (!checkSaveReady()) return;
+    const result = await projectCommands.export_project_v1({ project });
     if (result.status === "cancelled") return;
     if (result.status === "error") {
       setProjectError(result.error.message);
@@ -460,12 +484,15 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
           {scenePhase === "idle" ? "Scenes" : scenePhase}
         </button>
         <h1 title={project.name}>{project.name}</h1>
-        <span className={dirty ? "unsaved" : "saved"} role="status">{dirty ? "Unsaved" : fileName ? "Saved" : "Session"}</span>
+        <span className={dirty || unresolved ? "unsaved" : "saved"} role="status">{dirty || unresolved ? "Unsaved" : hasSavedProject ? "Saved" : "New project"}</span>
         <span role="status" className="receiver" title="Receive only · 0.0.0.0:5568">sACN {monitor.phase}</span>
       </header>
       <main className="desk">
-        {nodes.drafts.size > 0 && <p role="status">Unapplied node edits are excluded from saves.{" "}
+        {nodes.drafts.size > 0 && <p role="status">Apply or discard pending node edits before saving.{" "}
           <button className="scene-open" onClick={() => selectMarker([...nodes.drafts.keys()][0]!)}>Review edits</button>
+        </p>}
+        {fixtureDraftCount > 0 && <p role="status">Apply or discard pending fixture edits before saving.{" "}
+          <button className="scene-open" onClick={() => editPatch(false)}>Review fixture edits</button>
         </p>}
         {monitor.error && <p role="alert">{monitor.error}</p>}
         {projectError && <p role="alert">{projectError}</p>}
@@ -488,7 +515,7 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
                 onPlaceTarget={hasUnplaced ? placeTarget : undefined}
               />
             ) : (
-              <FixturePlot devices={nodes.plotted} onMoveDevices={nodes.move} {...editor} onChange={onChange} frames={monitor.frames} library={library} />
+              <FixturePlot devices={nodes.plotted} onMoveDevices={nodes.move} {...editor} onChange={changeFixtures} frames={monitor.frames} library={library} />
             )}
           </div>
           <aside hidden={!showPatch} id="patch-editor" className="side-editor" aria-label="Fixture patch and scenes">
@@ -506,11 +533,11 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
             <div hidden={sidebar !== "patch"}>
             {selectedDevice && <NodeEditor device={selectedDevice} devices={project.devices}
               draft={nodes.drafts.get(selectedDevice.id)} onDraft={value => nodes.changeDraft(selectedDevice.id, value)}
-              ip={nodes.sources.find(node => node.id === selectedId)?.ip}
+              ip={selectedDevice.offlineIp}
               onApply={nodes.apply} onNew={nodes.create} onSelect={selectMarker}
               onRemove={() => nodes.remove(new Set([selectedDevice.id]))} />}
             <div hidden={!!selectedDevice}>
-              <PatchEditor key={project.id} {...editor} library={library} />
+              <PatchEditor key={sceneProjectGeneration} {...editor} library={library} onDraftCount={setFixtureDraftCount} />
             </div>
             </div>
           </aside>
@@ -520,7 +547,7 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
             <button onClick={() => dialog.current?.close()}>Close</button>
           </div>
           <div hidden={panel !== "Show import"}>
-            {chooseShow && <ShowImportPanel choose={chooseShow} onImport={addShow} />}
+            {chooseShow && <ShowImportPanel choose={chooseShow} onImport={addShow} onOpenPatch={() => { dialog.current?.close(); editPatch(true); }} />}
           </div>
           {panel === "Fixture library" && <OflPanel addProfile={addOflProfile} />}
           <div hidden={panel !== "Offline nodes"}>

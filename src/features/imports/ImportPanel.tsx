@@ -54,7 +54,7 @@ export function ImportPanel({ choose, onInventoryChange, projectInventory, commi
     setPrevious(inventory);
     setInventory(updated);
     setPreview(null);
-    setMessage(`Added ${selected.size} to the offline inventory. ${updated.length} total this session.`);
+    setMessage(`Added ${selected.size} to the offline inventory. ${updated.length} total in this import list.`);
     setError("");
     onInventoryChange?.(updated);
   }
@@ -62,7 +62,7 @@ export function ImportPanel({ choose, onInventoryChange, projectInventory, commi
   return (
     <section className="node-import" aria-label="Offline nodes">
       <h2>Offline nodes <span>{inventory.length}</span></h2>
-      <p>Import a UTF-8 dmXLAN XML 4.0 .dxl file up to 2 MiB. Node settings are added to the project. Source details and IP addresses last for this session.
+      <p>Import a UTF-8 dmXLAN XML 4.0 .dxl file up to 2 MiB. Node settings are added to the project. Save the project to keep reviewed node settings, addresses and positions. Raw source details are only shown in the import review.
         No settings are sent to hardware.</p>
       {preview ? (
         <Review preview={preview} inventory={inventory} add={add}
@@ -147,7 +147,7 @@ function Review({ preview, inventory, add, cancel }: ReviewProps) {
           </ul>
         </>
       )}
-      {overLimit && <p role="alert">Only {available} more nodes fit in this session.</p>}
+      {overLimit && <p role="alert">Only {available} more nodes fit in this project.</p>}
       {!selected.size && eligible.length > 0 && <p>Select a checkbox or choose “Select all eligible” to enable Add.</p>}
       {preview.nodes.length > 0 && !eligible.length && <p>All rows have conflicts. Check the names, addresses and port numbers above.</p>}
       <div className="import-actions">

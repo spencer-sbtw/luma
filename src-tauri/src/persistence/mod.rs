@@ -129,12 +129,31 @@ pub struct PatchBreakV1 {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GridPositionV1 {
+    pub x: f64,
+    pub y: f64,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct FixtureV1 {
     pub id: Id,
     pub name: String,
     pub type_id: String,
     pub mode_id: String,
     pub patch_breaks: Vec<PatchBreakV1>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_non_null_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub grid_position: Option<GridPositionV1>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_non_null_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub source: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -168,6 +187,18 @@ pub struct DeviceV1 {
     )]
     pub model: Option<String>,
     pub ports: Vec<DevicePortV1>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_non_null_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub grid_position: Option<GridPositionV1>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_non_null_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub offline_ip: Option<std::net::Ipv4Addr>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]

@@ -72,3 +72,25 @@ describe("ProjectV1 contract", () => {
     }).success).toBe(false);
   });
 });
+
+it("retains offline grid coordinates and permits the same mode ID on different fixture types", () => {
+  const mode = { id: "Standard", name: "Standard", footprint: 1, channels: { intensity: 1 } };
+  const project = {
+    ...emptyProject,
+    fixtureTypes: ["Fixture A", "Fixture B"].map(name => ({ id: name, name, modes: [mode] })),
+    fixtures: [{
+      id: id("02"), name: "Fixture 1", typeId: "Fixture A", modeId: "Standard", patchBreaks: [],
+      gridPosition: { x: 23.5, y: 42 }, source: "import-fixture-1",
+    }],
+    devices: [{
+      id: id("03"), name: "Rack", ports: [], gridPosition: { x: 0, y: 100 }, offlineIp: "192.0.2.10",
+    }],
+  };
+  expect(projectV1Schema.parse(project)).toEqual(project);
+  expect(projectV1Schema.safeParse({
+    ...project, fixtureTypes: [{ ...project.fixtureTypes[0], modes: [mode, mode] }],
+  }).success).toBe(false);
+  expect(projectV1Schema.safeParse({
+    ...project, devices: [{ ...project.devices[0], gridPosition: { x: -1, y: 0 } }],
+  }).success).toBe(false);
+});

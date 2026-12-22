@@ -5,7 +5,7 @@ export type Point = { x: number; y: number };
 
 export function importedDevice(node: OfflineNode): DeviceV1 {
   return {
-    id: node.id, name: node.name.trim(), model: node.model || undefined,
+    id: node.id, name: node.name.trim(), model: node.model || undefined, offlineIp: node.ip,
     ports: node.ports.map(port => {
       const binding = node.bindings.find(item => item.port === port.number);
       return {
