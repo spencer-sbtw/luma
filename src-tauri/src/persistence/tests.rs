@@ -125,6 +125,7 @@ fn large_fixture_projects_round_trip_without_truncation() {
             tilt_invert: None,
             rotation_deg: None,
             hidden_from_plot: None,
+            marker_size: None,
         });
     }
     let dir = temp_dir("large-fixture-bundle");
@@ -406,6 +407,7 @@ fn grid_patch_profiles_and_offline_ip_round_trip_without_pdf() {
         tilt_invert: Some(false),
         rotation_deg: Some(90.5),
         hidden_from_plot: Some(true),
+        marker_size: Some(37),
     });
     project.fixture_types[0].modes[0].footprint = 4;
     project.fixture_types[0].modes[0]
@@ -420,6 +422,7 @@ fn grid_patch_profiles_and_offline_ip_round_trip_without_pdf() {
         model: None,
         ports: vec![],
         offline_ip: Some("192.0.2.5".parse().unwrap()),
+        marker_size: Some(26),
         grid_position: Some(GridPositionV1 { x: 47.0, y: 62.0 }),
     });
 
@@ -429,6 +432,12 @@ fn grid_patch_profiles_and_offline_ip_round_trip_without_pdf() {
     store.save_to(&path, &project, true).unwrap();
     assert_eq!(ProjectStore::default().open(&path).unwrap(), project);
     let mut invalid = project.clone();
+    invalid.fixtures[0].marker_size = Some(3);
+    assert!(store.save_to(&path, &invalid, true).is_err());
+    invalid = project.clone();
+    invalid.devices[0].marker_size = Some(49);
+    assert!(store.save_to(&path, &invalid, true).is_err());
+    invalid = project.clone();
     invalid.fixtures[0].rotation_deg = Some(360.0);
     assert!(store.save_to(&path, &invalid, true).is_err());
     invalid = project.clone();

@@ -32,7 +32,7 @@ it("selects and moves by keyboard within the plot bounds without changing the pa
   const onSelect = vi.fn();
   render(<FixturePlot fixtures={[fixture]} selectedId={null} frames={[]}
     onChange={onChange} onSelect={onSelect} />);
-  const marker = screen.getByRole("button");
+  const marker = screen.getByRole("button", { name: /Front wash/ });
   fireEvent.click(marker);
   expect(onSelect).toHaveBeenCalledWith(fixture.id);
   fireEvent.keyDown(marker, { key: "ArrowRight" });
@@ -45,7 +45,7 @@ it("preserves the grab offset across different plot sizes", () => {
   const onChange = vi.fn();
   render(<FixturePlot fixtures={[fixture]} selectedId={null} frames={[]}
     onChange={onChange} onSelect={vi.fn()} />);
-  const marker = screen.getByRole("button");
+  const marker = screen.getByRole("button", { name: /Front wash/ });
   marker.setPointerCapture = vi.fn();
   const bounds = vi.spyOn(marker.parentElement!, "getBoundingClientRect");
   for (const width of [300, 1200]) {
@@ -144,35 +144,73 @@ it("does not restore a former group when the inspector returns to its last item"
 });
 
 
-it("sizes fixture and node markers independently, retains selection and restores the view preference", () => {
-  const onSelect = vi.fn();
-  const props = { fixtures: [fixture], devices: [{ id: "node", name: "Rack", x: 10, y: 20 }],
-    onMoveDevices: vi.fn(), frames: [], selectedId: null, onChange: vi.fn(), onSelect };
-  const { unmount } = render(<FixturePlot {...props} />);
+
+it("resizes only selected markers via wheel and leaves canonical placement unchanged", () => {
+  const resize = vi.fn();
+  const props = { fixtures: [{ ...fixture, markerSize: 6 }], devices: [{ id: "node", name: "Rack", x: 10, y: 20, markerSize: 44 }],
+    onResizeMarkers: resize, onMoveDevices: vi.fn(), frames: [], selectedId: fixture.id, onChange: vi.fn(), onSelect: vi.fn() };
+  const { rerender } = render(<FixturePlot {...props} />);
   const front = screen.getByRole("button", { name: /Front wash/ });
   const rack = screen.getByRole("button", { name: "Rack" });
-  fireEvent.change(screen.getByRole("slider", { name: "Fixture size" }), { target: { value: "4" } });
-  expect(front.style.getPropertyValue("--plot-marker-size")).toBe("4px");
-  expect(front.getAttribute("data-compact")).toBe("true");
-  expect(rack.style.getPropertyValue("--plot-marker-size")).toBe("26px");
-  fireEvent.change(screen.getByRole("slider", { name: "Node size" }), { target: { value: "44" } });
+  expect(front.style.getPropertyValue("--plot-marker-size")).toBe("6px");
   expect(rack.style.getPropertyValue("--plot-marker-size")).toBe("44px");
+  fireEvent.wheel(front, { deltaY: 1 });
+  expect(resize).toHaveBeenCalledWith({ [fixture.id]: 4 });
+  fireEvent.wheel(rack, { deltaY: -1 });
+  expect(resize).toHaveBeenCalledTimes(1);
   expect(front.style.left).toBe("95%");
-  fireEvent.click(front);
-  expect(onSelect).toHaveBeenCalledWith(fixture.id);
   expect(props.onChange).not.toHaveBeenCalled();
   expect(props.onMoveDevices).not.toHaveBeenCalled();
-  unmount();
-  render(<FixturePlot {...props} readOnly />);
-  expect(screen.getByRole("slider", { name: "Fixture size" })).toHaveProperty("value", "4");
-  expect(screen.getByRole("slider", { name: "Node size" })).toHaveProperty("value", "44");
+  rerender(<FixturePlot {...props} layoutLocked />);
+  fireEvent.wheel(front, { deltaY: -1 });
+  fireEvent.keyDown(front, { key: "ArrowDown" });
+  expect(resize).toHaveBeenCalledTimes(1);
+  expect(props.onChange).not.toHaveBeenCalled();
+  expect(front.style.transform).not.toContain("scale(1)");
+  expect(screen.queryByRole("slider")).toBeNull();
 });
 
-it("clamps malformed stored marker sizes independently", () => {
-  localStorage.setItem("luma.plot.markerSizes.v1", JSON.stringify({ fixture: -50, device: "bad" }));
-  render(<MixedPlan />);
-  expect(screen.getByRole("slider", { name: "Fixture size" })).toHaveProperty("value", "4");
-  expect(screen.getByRole("slider", { name: "Node size" })).toHaveProperty("value", "26");
+it("zooms the blank grid to 2000%, keeping marker sizes and canonical positions", () => {
+  render(<FixturePlot fixtures={[fixture]} frames={[]} selectedId={null} onSelect={vi.fn()} onChange={vi.fn()} />);
+  const marker = screen.getByRole("button", { name: /Front wash/ });
+  const zoom = screen.getByRole("button", { name: "Zoom in" });
+  for (let i = 0; i < 30; i++) fireEvent.click(zoom);
+  expect(screen.getByText("2000%")).toBeTruthy();
+  expect(zoom).toHaveProperty("disabled", true);
+  expect(marker.style.left).toBe("95%");
+  expect(marker.style.transform).toContain("scale(0.05)");
+  fireEvent.click(screen.getByRole("button", { name: "Fit" }));
+  expect(screen.getByText("100%")).toBeTruthy();
+});
+
+it("previews a bounding-handle resize, commits once on release, and reports selection changes only", () => {
+  const onSelectionChange = vi.fn();
+  const changed = vi.fn();
+  function Host() {
+    const [current, setCurrent] = useState([{ ...fixture, x: 20, y: 30 }, { ...fixture, id: "back", name: "Back", x: 60, y: 50 }]);
+    const [active, setActive] = useState<string | null>(null);
+    return <FixturePlot fixtures={current} frames={[]} selectedId={active} onSelect={setActive}
+      onSelectionChange={onSelectionChange} onChange={next => { changed(next); setCurrent(next); }} />;
+  }
+  const { container } = render(<Host />);
+  const front = screen.getByRole("button", { name: /Front wash/ });
+  const back = screen.getByRole("button", { name: /Back,/ });
+  fireEvent.click(front);
+  fireEvent.click(back, { shiftKey: true });
+  expect(onSelectionChange).toHaveBeenLastCalledWith(["wash", "back"]);
+  const calls = onSelectionChange.mock.calls.length;
+  const handle = screen.getByRole("button", { name: "Resize selection bottom right" });
+  handle.setPointerCapture = vi.fn();
+  const plane = container.querySelector<HTMLDivElement>(".plot-plane")!;
+  vi.spyOn(plane, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 500, 500));
+  fireEvent.pointerDown(handle, { button: 0, isPrimary: true, pointerId: 1, clientX: 300, clientY: 250 });
+  fireEvent.pointerMove(handle, { pointerId: 1, clientX: 350, clientY: 300 });
+  expect(back.style.left).toBe("70%");
+  expect(changed).not.toHaveBeenCalled();
+  fireEvent.pointerUp(handle, { pointerId: 1, clientX: 350, clientY: 300 });
+  expect(changed).toHaveBeenCalledTimes(1);
+  expect(changed.mock.calls[0]![0][1]).toMatchObject({ x: 70, y: 60 });
+  expect(onSelectionChange).toHaveBeenCalledTimes(calls);
 });
 
 it("renders mapped pixel cells and approximate movement, rotating the symbol and hiding only requested fixtures", () => {

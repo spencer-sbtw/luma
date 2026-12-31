@@ -1,0 +1,7 @@
+.network-settings, .network-settings form, .network-settings label, .highlight-dialog { display: grid; gap: .7rem; min-width: 0; }
+.network-settings { padding: 1rem; max-width: 42rem; }
+.network-settings h2 { margin: .5rem 0; }
+.network-settings label { color: var(--muted); }
+.network-settings :is(input,select), .highlight-dialog input { font: inherit; min-width: 0; background: #10141b; color: #f1f4fa; padding: .5rem; border: 1px solid #617087; border-radius: .4rem; }
+.highlight-live { background: #702d38 !important; color: #fff !important; }
+.highlight-dialog { padding: 1rem; }

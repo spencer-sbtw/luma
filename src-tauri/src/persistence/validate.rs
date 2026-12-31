@@ -247,6 +247,17 @@ pub fn validate_project(
         check_name(&fixture.name, &format!("{path}/name"), &mut issues);
         validate_grid_position(fixture.grid_position.as_ref(), &path, &mut issues);
         if fixture
+            .marker_size
+            .is_some_and(|size| !(4..=48).contains(&size))
+        {
+            push_issue(
+                &mut issues,
+                format!("{path}/markerSize"),
+                "out_of_range",
+                "Marker size must be 4..48 CSS pixels.",
+            );
+        }
+        if fixture
             .rotation_deg
             .is_some_and(|rotation| !(0.0..360.0).contains(&rotation))
         {
@@ -365,6 +376,17 @@ pub fn validate_project(
         add_uuid(&device.id, format!("{path}/id"), &mut ids, &mut issues);
         check_name(&device.name, &format!("{path}/name"), &mut issues);
         validate_grid_position(device.grid_position.as_ref(), &path, &mut issues);
+        if device
+            .marker_size
+            .is_some_and(|size| !(4..=48).contains(&size))
+        {
+            push_issue(
+                &mut issues,
+                format!("{path}/markerSize"),
+                "out_of_range",
+                "Marker size must be 4..48 CSS pixels.",
+            );
+        }
         if device.offline_ip.is_some_and(|ip| {
             let first = ip.octets()[0];
             first == 0 || first == 127 || first >= 224

@@ -60,14 +60,14 @@ it("keeps a hidden fixture patched and monitored, protects a pending draft and s
     open_project_v1: vi.fn(async () => ({ status: "ok" as const, value: { project: saved! } })),
   };
   render(<Desk title="Test" input={input} recent={{ project, fileName: "Test.luma" }} projectCommands={projectCommands} />);
-  await waitFor(() => expect(input.start).toHaveBeenCalledWith("0.0.0.0", [15]));
+  await waitFor(() => expect(input.start).toHaveBeenCalledWith("0.0.0.0", [15], true));
   expect(screen.getByRole("button", { name: /^Wash, universe/i })).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Fixture name"), { target: { value: "Renamed wash" } });
   fireEvent.click(screen.getByRole("checkbox", { name: "Show Wash on plot" }));
   expect(screen.queryByRole("button", { name: /^Wash, universe/i })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Apply changes" }));
   expect(screen.getByRole("checkbox", { name: "Show Renamed wash on plot" })).toHaveProperty("checked", false);
-  expect(input.start).toHaveBeenLastCalledWith("0.0.0.0", [15]);
+  expect(input.start).toHaveBeenLastCalledWith("0.0.0.0", [15], true);
   expect(input.stop).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("menuitem", { name: "File" }));
   fireEvent.click(screen.getByRole("menuitem", { name: /^Save project/ }));
@@ -83,4 +83,26 @@ it("keeps a hidden fixture patched and monitored, protects a pending draft and s
   expect(toggle).toHaveProperty("checked", false);
   fireEvent.click(toggle);
   expect(screen.getByRole("button", { name: /^Renamed wash, universe/i })).toBeTruthy();
+});
+
+it("bounds a 502 fixture list while supporting selection, navigation and search of the last fixture", () => {
+  const fixtures = Array.from({ length: 502 }, (_, i) => ({
+    id: `f-${i}`, name: `Fixture ${i + 1}`, universe: 1, address: i + 1,
+    profileId: "dimmer", modeId: "single", x: 0, y: 0,
+  }));
+  const onSelect = vi.fn();
+  const onVisibility = vi.fn();
+  render(<PatchedFixtureList fixtures={fixtures} library={profiles} selectedId="f-501" onSelect={onSelect} onVisibility={onVisibility} />);
+  expect(screen.getAllByRole("checkbox")).toHaveLength(50);
+  fireEvent.click(screen.getByRole("button", { name: "Show selected" }));
+  expect(screen.getAllByRole("checkbox")).toHaveLength(2);
+  expect(screen.getByRole("button", { name: "Select fixture Fixture 502" }).getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+  expect(screen.getAllByRole("checkbox")).toHaveLength(50);
+  fireEvent.change(screen.getByLabelText("Search patched fixtures"), { target: { value: "1.502" } });
+  expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "Select fixture Fixture 502" }));
+  expect(onSelect).toHaveBeenCalledWith("f-501");
+  fireEvent.click(screen.getByRole("checkbox", { name: "Show Fixture 502 on plot" }));
+  expect(onVisibility).toHaveBeenCalledWith("f-501", false);
 });

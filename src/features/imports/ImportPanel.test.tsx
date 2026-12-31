@@ -141,3 +141,23 @@ it("keeps the preview and explains a failed ID allocation without partial additi
   expect(change).toHaveBeenCalledOnce();
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+it("keeps reviewed node imports and undo unchanged when PIN authorization is cancelled", async () => {
+  const commit = vi.fn().mockResolvedValueOnce("Node change cancelled.").mockResolvedValueOnce(undefined)
+    .mockResolvedValueOnce("Node change cancelled.").mockResolvedValueOnce(undefined);
+  render(<ImportPanel choose={async () => ({ nodes: [first], warnings: [] })} commit={commit} />);
+  pick();
+  fireEvent.click(await screen.findByRole("checkbox"));
+  fireEvent.click(screen.getByText("Add selected (1)"));
+  await screen.findByText("Node change cancelled.");
+  expect(inventory()).toBeNull();
+  expect(screen.getByRole("checkbox")).toHaveProperty("checked", true);
+  fireEvent.click(screen.getByText("Add selected (1)"));
+  await screen.findByRole("list", { name: "Imported nodes" });
+  fireEvent.click(screen.getByText("Undo last import"));
+  await screen.findByText("Node change cancelled.");
+  expect(inventory()).not.toBeNull();
+  fireEvent.click(screen.getByText("Undo last import"));
+  await screen.findByText("Last import undone.");
+  expect(inventory()).toBeNull();
+});

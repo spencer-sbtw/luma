@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { maxUniverse } from "../../domain/fixtures";
 import { deviceV1Schema, type DeviceV1, type DevicePortV1 } from "../../domain/project";
 import { nodeModelPresets } from "./nodeModelPresets";
@@ -15,17 +15,34 @@ type Props = {
   onSelect: (id: string | null) => void;
   onNew: () => void;
   onRemove: () => void;
+  authorize?: (action: string) => Promise<boolean>;
 };
 
 export function NodeEditor(props: Props) {
   return <NodeForm key={props.device.id} {...props} />;
 }
 
-function NodeForm({ device, draft: savedDraft, onDraft, devices, ip, onApply, onSelect, onNew, onRemove }: Props) {
+function NodeForm({ device, draft: savedDraft, onDraft, devices, ip, onApply, onSelect, onNew, onRemove, authorize }: Props) {
   const [localDraft, setLocalDraft] = useState<DeviceV1 | null>(null);
   const draft = onDraft ? savedDraft : localDraft;
   const setDraft = onDraft ?? setLocalDraft;
   const [confirm, setConfirm] = useState(false);
+  const [authorizing, setAuthorizing] = useState(false);
+  const pending = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  function protectedAction(label: string, action: () => void) {
+    if (!authorize) { action(); return; }
+    if (pending.current) return;
+    pending.current = true;
+    setAuthorizing(true);
+    void authorize(label).then(allowed => {
+      if (allowed && mounted.current) action();
+    }, () => {}).finally(() => {
+      pending.current = false;
+      if (mounted.current) setAuthorizing(false);
+    });
+  }
   const current = draft ?? device;
   const ports = current.ports.slice().sort((a, b) => a.number - b.number);
   const parsed = deviceV1Schema.safeParse({ ...current, name: current.name.trim(), ports });
@@ -55,7 +72,7 @@ function NodeForm({ device, draft: savedDraft, onDraft, devices, ip, onApply, on
   return <section className="patch-editor node-editor" aria-label="Offline node">
     <div className="patch-actions">
       <h2>Node patch <span>{devices.length}</span></h2>
-      <button type="button" className="secondary" onClick={() => leave(onNew)}>+ New</button>
+      <button type="button" className="secondary" disabled={authorizing} onClick={() => leave(() => protectedAction("Create node", onNew))}>+ New</button>
     </div>
     <button type="button" className="secondary" onClick={() => leave(() => onSelect(null))}>
       Back to fixture patch
@@ -69,7 +86,7 @@ function NodeForm({ device, draft: savedDraft, onDraft, devices, ip, onApply, on
     <form noValidate onSubmit={event => {
       event.preventDefault();
       if (!draft || !parsed.success) return;
-      if (onApply(parsed.data) !== false) setDraft(null);
+      protectedAction("Apply node configuration", () => { if (onApply(parsed.data) !== false) setDraft(null); });
     }}>
       <label>Node name
         <input required value={current.name} onChange={event => update({ name: event.target.value })} />
@@ -100,11 +117,11 @@ function NodeForm({ device, draft: savedDraft, onDraft, devices, ip, onApply, on
         ? `Port ${invalidPort.number} needs a whole number from ${invalidPort.binding?.kind === "artnet" ? "0 to 32767" : "1 to 63999"}.`
         : problem.path[0] === "name" ? "Enter a node name of 1 to 64 characters." : "Review the node model and port settings."}</div>}
       <div className="patch-actions">
-        <button type="submit" disabled={!draft || !parsed.success}>Apply changes</button>
+        <button type="submit" disabled={authorizing || !draft || !parsed.success}>Apply changes</button>
         {draft ? <button type="button" className="secondary" onClick={() => setDraft(null)}>Discard</button>
           : confirm ? <>
             <strong>Remove {device.name} and its logical links from this project?</strong>
-            <button type="button" className="danger" onClick={onRemove}>Confirm removal</button>
+            <button type="button" className="danger" disabled={authorizing} onClick={() => protectedAction("Remove node", onRemove)}>Confirm removal</button>
             <button type="button" className="secondary" onClick={() => setConfirm(false)}>Cancel</button>
           </> : <button type="button" className="danger" onClick={() => setConfirm(true)}>Remove node</button>}
       </div>

@@ -13,7 +13,7 @@ export function previewUniverseKey(patched: readonly number[], preview: number |
 
 export function SacnPreview({
   universe, onUniverse, frames, onClose, multicast, onMulticast,
-  multicastInterface, onMulticastInterface, readDiagnostics, readSources,
+  multicastInterface, onMulticastInterface, readDiagnostics, readSources, showNetworkConfig = true,
 }: {
   universe: number;
   onUniverse: (universe: number) => void;
@@ -25,6 +25,7 @@ export function SacnPreview({
   onMulticastInterface?: (address: string) => void;
   readDiagnostics?: Input["diagnostics"];
   readSources?: Input["sources"];
+  showNetworkConfig?: boolean;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -47,14 +48,14 @@ export function SacnPreview({
     <div className="sacn-preview-title">
       <h2>sACN preview</h2><button type="button" onClick={onClose}>Close preview</button>
     </div>
-    <label>Receive mode
+    {showNetworkConfig && <label>Receive mode
       <select value={multicast ? "multicast" : "unicast"}
         onChange={event => onMulticast(event.target.value === "multicast")}>
         <option value="unicast">Unicast only</option>
         <option value="multicast">Multicast + unicast</option>
       </select>
-    </label>
-    {onMulticastInterface && <MulticastInterface value={multicastInterface} onApply={onMulticastInterface} />}
+    </label>}
+    {showNetworkConfig && onMulticastInterface && <MulticastInterface value={multicastInterface} onApply={onMulticastInterface} />}
     {readDiagnostics && <Diagnostics read={readDiagnostics} />}
     <form onSubmit={event => {
       event.preventDefault();

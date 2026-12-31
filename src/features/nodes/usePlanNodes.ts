@@ -29,7 +29,7 @@ export function usePlanNodes(
   const occupied = project.placements.filter(p => p.pageId === pageId).map(p => ({ x: p.x * 100, y: p.y * 100 }));
   const plotted = project.devices.map((node, index) => {
     const point = node.gridPosition ?? { x: 8 + index % 10 * 9, y: 88 - (Math.floor(index / 10) % 10) * 9 };
-    return { ...point, id: node.id, name: node.name, detail: node.offlineIp ?? node.model };
+    return { ...point, id: node.id, name: node.name, detail: node.offlineIp ?? node.model, markerSize: node.markerSize };
   });
 
   function add(devices: DeviceV1[], positions: Record<string, Point>) {
@@ -87,7 +87,7 @@ export function usePlanNodes(
     });
     if (invalid.length && !window.confirm(`Remove ${invalid.length} logical links affected by the new port settings?`)) return false;
     setProject(current => ({
-      ...current, devices: current.devices.map(item => item.id === device.id ? { ...device, gridPosition: item.gridPosition } : item),
+      ...current, devices: current.devices.map(item => item.id === device.id ? { ...device, gridPosition: item.gridPosition, markerSize: item.markerSize } : item),
       associations: current.associations.filter(a => !invalid.includes(a)),
     }));
     return true;

@@ -38,6 +38,7 @@ export const fixtureVisualFields = {
   tiltInvert: z.boolean().optional(),
   rotationDeg: z.number().finite().min(0).lt(360).optional(),
   hiddenFromPlot: z.boolean().optional(),
+  markerSize: z.int().min(4).max(48).optional(),
 };
 
 export const fixtureModeV1Schema = z.strictObject({
@@ -95,6 +96,7 @@ export const deviceV1Schema = z.strictObject({
   model: optionalText.optional(),
   gridPosition: gridPosition.optional(),
   offlineIp: offlineIpv4.optional(),
+  markerSize: z.int().min(4).max(48).optional(),
   ports: z.array(devicePortV1Schema).max(64),
 });
 

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { arrange, inBox, translate } from "./arrange";
+import { arrange, inBox, resizeSelection, translate } from "./arrange";
 
 const items = [
   { id: "a", x: 0.75, y: 0.125 },
@@ -37,4 +37,16 @@ it("selects inclusive boundaries in either drag direction", () => {
   expect(inBox(items, items[1], items[2])).toEqual([items[1], items[2]]);
   expect(inBox(items, items[2], items[1])).toEqual([items[1], items[2]]);
   expect(inBox(items, items[0], items[0])).toEqual([items[0]]);
+});
+
+it("resizes around the opposite edge and keeps identities/order; clamps and cannot flip", () => {
+  const right = resizeSelection(items, "e", .25, 0);
+  expect(right[0]).toEqual({ ...items[0], x: 1 });
+  expect(right[1]).toEqual(items[1]);
+  expect(right[2]?.x).toBeCloseTo(.4375);
+  const inward = resizeSelection(items, "nw", 2, 2);
+  expect(inward[1]?.x).toBeLessThan(inward[0]!.x);
+  expect(inward[0]?.y).toBeLessThan(inward[1]!.y);
+  expect(inward.every(p => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1)).toBe(true);
+  expect(resizeSelection(items, "se", NaN, 1)).toEqual(items);
 });

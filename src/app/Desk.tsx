@@ -4,7 +4,11 @@ import { NodeEditor } from "../features/nodes/NodeEditor";
 import { usePlanNodes } from "../features/nodes/usePlanNodes";
 import { nodePlacement } from "../features/nodes/planNodes";
 import { SceneConsole } from '../features/scenes/SceneConsole';
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { NetworkPanel } from "../features/settings/NetworkPanel";
+import { PinDialog } from "../features/settings/PinDialog";
+import { readNetwork, persistNetwork, validateNetwork, type NetworkSettings } from "../features/settings/network";
+import { highlightArm, highlightDisable, highlightSelection, highlightStatus, highlightVerify, inactiveHighlight } from "../shared/highlight";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   entityId, modeFor, nextPosition, profiles as defaultProfiles, type Fixture, type Profile,
 } from "../domain/fixtures";
@@ -84,6 +88,7 @@ function projectEditorState(saved: ProjectV1) {
       universe: patchBreak.protocolAddress.universe,
       address: patchBreak.address,
       source: fixture.source,
+      markerSize: fixture.markerSize,
       hiddenFromPlot: fixture.hiddenFromPlot,
       rotationDeg: fixture.rotationDeg,
       panInvert: fixture.panInvert,
@@ -111,8 +116,66 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
   const [showPatch, setShowPatch] = useState(true);
   const [sidebar, setSidebar] = useState<"patch" | "scenes" | "sacn">("patch");
   const [previewUniverse, setPreviewUniverse] = useState(1);
-  const [monitorMulticast, setMonitorMulticast] = useState(false);
-  const [multicastInterface, setMulticastInterface] = useState<string>();
+  const [network, setNetwork] = useState<NetworkSettings>(readNetwork);
+  const native = "__TAURI_INTERNALS__" in window;
+  const [highlight, setHighlight] = useState(inactiveHighlight);
+  const [highlightKnown, setHighlightKnown] = useState(!native);
+  const [layoutLocked, setLayoutLocked] = useState(native);
+  const [selectionIds, setSelectionIds] = useState<readonly string[]>(initialPatch.nextFixtures[0] ? [initialPatch.nextFixtures[0].id] : []);
+  const [pinPurpose, setPinPurpose] = useState("");
+  const pinRequest = useRef<{ verify: (pin: string) => Promise<boolean>; resolve: (ok: boolean) => void; previousPanel: string } | undefined>(undefined);
+  const firstHighlightStatus = useRef(true);
+  const lastHighlightSelection = useRef<string | undefined>(undefined);
+  const highlightQueue = useRef(Promise.resolve());
+  const highlightEpoch = useRef(0);
+  const highlightArmedRef = useRef(false);
+  highlightArmedRef.current = highlight.armed;
+  const latestSelection = useRef("");
+  const currentProject = useRef(project);
+  currentProject.current = project;
+  const highlightBusy = useRef(false);
+  useEffect(() => {
+    if (!native) return;
+    let cancelled = false;
+    let timer: number;
+    async function refresh() {
+      if (!highlightBusy.current) {
+        try {
+          const epoch = highlightEpoch.current;
+          const next = await highlightStatus();
+          if (!cancelled && !highlightBusy.current && epoch === highlightEpoch.current) {
+            setHighlight(next); setHighlightKnown(true);
+            if (firstHighlightStatus.current) { setLayoutLocked(next.configured); firstHighlightStatus.current = false; }
+          }
+        } catch { if (!cancelled) setHighlightKnown(false); }
+      }
+      if (!cancelled) timer = window.setTimeout(refresh, 1000);
+    }
+    void refresh();
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [native]);
+  const selectionKey = useMemo(() => [...new Set(selectionIds.filter(id => project.fixtures.some(f => f.id === id)))].sort().join(","), [selectionIds, project.fixtures]);
+  latestSelection.current = selectionKey;
+  useEffect(() => {
+    if (!native || !highlight.armed) { lastHighlightSelection.current = undefined; return; }
+    const epoch = ++highlightEpoch.current;
+    highlightQueue.current = highlightQueue.current.then(async () => {
+      if (!highlightArmedRef.current || epoch !== highlightEpoch.current) return;
+      const key = latestSelection.current;
+      if (key === lastHighlightSelection.current) return;
+      lastHighlightSelection.current = key;
+      highlightBusy.current = true;
+      try {
+        const next = await highlightSelection(currentProject.current, key ? key.split(",") : []);
+        if (epoch === highlightEpoch.current) setHighlight(next);
+      } catch {
+        if (epoch === highlightEpoch.current) {
+          setHighlightKnown(false);
+          try { setHighlight(await highlightDisable()); } catch { /* Native expiry remains active. */ }
+        }
+      } finally { highlightBusy.current = false; }
+    });
+  }, [native, highlight.armed, selectionKey]);
   const previewOpen = showPatch && sidebar === "sacn";
   function showScenes() { setShowPatch(true); setSidebar("scenes"); }
   function togglePreview() { setShowPatch(true); setSidebar(previewOpen ? "patch" : "sacn"); }
@@ -124,20 +187,77 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
   const [panel, setPanel] = useState("");
   function inspect(name: string) {
     setPanel(name);
-    dialog.current?.showModal();
+    if (!dialog.current?.open) dialog.current?.showModal();
+  }
+  function cancelPin() {
+    const pending = pinRequest.current;
+    pinRequest.current = undefined;
+    pending?.resolve(false);
+    setPinPurpose("");
+    if (pending?.previousPanel) setPanel(pending.previousPanel); else { setPanel(""); dialog.current?.close(); }
+  }
+  function requestPin(purpose: string, verify: (pin: string) => Promise<boolean>): Promise<boolean> {
+    if (!native) return Promise.resolve(true); // Preview-only browser cannot send live output.
+    if (!highlightKnown || !highlight.configured) { inspect("Network settings"); return Promise.resolve(false); }
+    pinRequest.current?.resolve(false);
+    return new Promise(resolve => {
+      pinRequest.current = { verify, resolve, previousPanel: dialog.current?.open && panel !== "Verify PIN" ? panel : "" };
+      setPinPurpose(purpose);
+      inspect("Verify PIN");
+    });
+  }
+  function requestPinFor(action: string) { return requestPin(action, highlightVerify); }
+  async function verifyPin(pin: string) {
+    const pending = pinRequest.current;
+    if (!pending) return false;
+    const ok = await pending.verify(pin);
+    if (ok && pinRequest.current === pending) {
+      pinRequest.current = undefined; pending.resolve(true);
+      setPinPurpose(""); if (pending.previousPanel) setPanel(pending.previousPanel); else { setPanel(""); dialog.current?.close(); }
+    } else if (ok && pending !== pinRequest.current && pending.verify !== highlightVerify) { void disarmHighlight(); }
+    return ok;
+  }
+  async function disarmHighlight() {
+    if (!native) return true;
+    highlightEpoch.current++; highlightArmedRef.current = false;
+    highlightBusy.current = true;
+    try { await highlightQueue.current; setHighlight(await highlightDisable()); setHighlightKnown(true); return true; }
+    catch { setHighlightKnown(false); setProjectError("Highlight status unknown. Check the lighting network before continuing."); return false; }
+    finally { highlightBusy.current = false; }
+  }
+  function toggleHighlight() {
+    if (highlight.armed || !highlightKnown) { void disarmHighlight(); return; }
+    if (!native || scenePhase !== "idle") return;
+    const error = validateNetwork(network, true);
+    if (error) { setProjectError(error); inspect("Network settings"); return; }
+    if (!window.confirm("Arm live Highlight? This may override the entire selected universe at the configured priority. Use only on an isolated lighting network.")) return;
+    void requestPin("Arm Highlight", async pin => {
+      highlightEpoch.current++; highlightBusy.current = true;
+      try { await highlightQueue.current; const state = await highlightArm(pin, network); setHighlight(state); return state.armed; }
+      catch { return false; }
+      finally { highlightBusy.current = false; }
+    });
+  }
+  function toggleLayoutLock() {
+    void requestPinFor(layoutLocked ? "Unlock layout" : "Lock layout").then(ok => { if (ok) setLayoutLocked(value => !value); });
+  }
+  function saveNetwork(value: NetworkSettings) {
+    if (highlight.armed || !highlightKnown || scenePhase !== "idle") return;
+    persistNetwork(value); setNetwork(value);
   }
   function editPatch(create: boolean) {
-    if (create || selectedDevice) onSelect(null);
+    if (create || selectedDevice) { onSelect(null); setSelectionIds([]); }
     setSidebar("patch");
     setShowPatch(true);
     requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".patch-editor input")?.focus());
   }
-  const projectDirty = sceneUnsaved || JSON.stringify(project) !== baseline;
-  const universes = [...new Set(fixtures.map(f => f.universe))].sort((a, b) => a - b);
-  const monitor = useInput(input, previewUniverseKey(universes, previewOpen ? previewUniverse : null), monitorMulticast, multicastInterface);
+  const projectJson = useMemo(() => JSON.stringify(project), [project]);
+  const projectDirty = sceneUnsaved || projectJson !== baseline;
+  const universes = useMemo(() => [...new Set(fixtures.map(f => f.universe))].sort((a, b) => a - b), [fixtures]);
+  const monitor = useInput(input, previewUniverseKey(universes, previewOpen ? previewUniverse : null), network.multicast, network.multicastInterface || undefined);
   const selectedDevice = project.devices.find(device => device.id === selectedId);
   function selectMarker(id: string | null) {
-    onSelect(id);
+    onSelect(id); setSelectionIds(id ? [id] : []);
     if (id && project.devices.some(device => device.id === id)) {
       setSidebar("patch");
       setShowPatch(true);
@@ -146,26 +266,29 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
     }
   }
   const editor = { fixtures, selectedId, onSelect: selectMarker, onChange: changeFixtures };
+  const selectPlotMarker = (id: string | null) => { onSelect(id); if (id && project.devices.some(device => device.id === id)) { setSidebar("patch"); setShowPatch(true); } };
   const selectedPage = project.pages.find(page => page.id === selectedPageId) ?? project.pages[0] ?? null;
 
   const nodes = usePlanNodes(project, setProject, selectedPage?.id, id => {
     setSidebar("patch");
     setShowPatch(true);
-    onSelect(id);
+    onSelect(id); setSelectionIds([]);
   }, setProjectError);
 
   const hiddenFixtureIds = new Set(project.fixtures.filter(fixture => fixture.hiddenFromPlot).map(fixture => fixture.id));
   for (const fixture of fixtures) if (fixture.hiddenFromPlot) hiddenFixtureIds.add(fixture.id);
+  const browserLayoutJson = useMemo(() => {
   const browserLayout: BrowserVenue = {
-    markers: fixtures.map(({ id, name, universe, address, x, y, profileId, modeId, rotationDeg, panInvert, tiltInvert, hiddenFromPlot }) => {
+    markers: fixtures.map(({ id, name, universe, address, x, y, profileId, modeId, rotationDeg, panInvert, tiltInvert, hiddenFromPlot, markerSize }) => {
       const mode = modeFor({ profileId, modeId }, library);
-      return { id, name, universe, address, x, y, rotationDeg, panInvert, tiltInvert, hiddenFromPlot, channels: mode?.channels ?? {}, pixels: mode?.pixels, footprint: mode?.footprint ?? null };
+      return { id, name, universe, address, x, y, rotationDeg, panInvert, tiltInvert, hiddenFromPlot, markerSize, channels: mode?.channels ?? {}, pixels: mode?.pixels, footprint: mode?.footprint ?? null };
     }),
-    devices: nodes.plotted.map(({ id, name, x, y }) => ({ id, name, x, y, detail: null })),
+    devices: nodes.plotted.map(({ id, name, x, y, markerSize }) => ({ id, name, x, y, detail: null, markerSize })),
     page: selectedPage,
     placements: selectedPage ? project.placements.filter(p => p.pageId === selectedPage.id) : [],
   };
-  const browserLayoutJson = JSON.stringify(browserLayout);
+    return JSON.stringify(browserLayout);
+  }, [fixtures, library, project.devices, project.placements, selectedPage]);
   useEffect(() => {
     if (!("__TAURI_INTERNALS__" in window)) return;
     const timer = window.setTimeout(() => {
@@ -220,7 +343,8 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
           modeId: fixture.modeId,
           patchBreaks: [patchBreak],
           source: fixture.source ?? old?.source,
-          hiddenFromPlot: fixture.hiddenFromPlot,
+          markerSize: fixture.markerSize,
+      hiddenFromPlot: fixture.hiddenFromPlot,
           rotationDeg: fixture.rotationDeg,
           panInvert: fixture.panInvert,
           tiltInvert: fixture.tiltInvert,
@@ -281,7 +405,7 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
     const { nextLibrary, nextFixtures } = projectEditorState(saved);
     setLibrary(nextLibrary);
     onChange(nextFixtures);
-    onSelect(nextFixtures[0]?.id ?? null);
+    onSelect(nextFixtures[0]?.id ?? null); setSelectionIds(nextFixtures[0] ? [nextFixtures[0].id] : []);
   }
 
   const hasDrafts = fixtureDraftCount > 0 || nodes.drafts.size > 0;
@@ -323,6 +447,8 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
   }
 
   async function resetShow(allowDiscard: boolean) {
+    if (!await disarmHighlight()) return;
+    if (highlight.configured) setLayoutLocked(true);
     setProjectError("");
     setProjectMessage("");
     try {
@@ -359,6 +485,8 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
   }
 
   async function loadProject() {
+    if (!await disarmHighlight()) return;
+    if (highlight.configured) setLayoutLocked(true);
     setProjectError("");
     setProjectMessage("");
     const result = await projectCommands.open_project_v1();
@@ -460,7 +588,7 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
   }
 
   function changePagePlacements(next: PlacementV1[]) {
-    if (!selectedPage) return;
+    if (!selectedPage || layoutLocked) return;
     setProject(current => ({
       ...current,
       placements: [
@@ -482,6 +610,7 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
   );
 
   function placeTarget(kind: "fixture" | "device", point: { x: number; y: number }, pageId: string) {
+    if (layoutLocked) return;
     const targetId = kind === "fixture"
       ? project.fixtures.find(item => !hiddenFixtureIds.has(item.id) && !placedTargets.has(`fixture:${item.id}`))?.id
       : project.devices.find(item => !placedTargets.has(`device:${item.id}`))?.id;
@@ -502,6 +631,13 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
     setProjectMessage(`${kind === "fixture" ? "Fixture" : "Node"} placed on the plan.`);
   }
 
+  function resizeMarkers(sizes: Record<string, number>) {
+    if (layoutLocked) return;
+    const valid = (id: string) => Number.isInteger(sizes[id]) && sizes[id]! >= 4 && sizes[id]! <= 48;
+    const next = fixtures.map(f => valid(f.id) ? { ...f, markerSize: sizes[f.id] } : f);
+    if (next.some((f, i) => f !== fixtures[i])) changeFixtures(next);
+    setProject(current => ({ ...current, devices: current.devices.map(d => valid(d.id) ? { ...d, markerSize: sizes[d.id] } : d) }));
+  }
   function addOflProfile(profile: Profile) {
     const mode = profile.modes[0];
     if (!mode) return "Choose a fixture mode first.";
@@ -530,7 +666,7 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
     setLibrary(result.profiles);
     onChange(result.fixtures);
     syncSessionPatch(result.fixtures, result.profiles);
-    if (result.fixtureCount) onSelect(result.fixtures.at(-1)?.id ?? null);
+    if (result.fixtureCount) { const id = result.fixtures.at(-1)?.id; onSelect(id ?? null); setSelectionIds(id ? [id] : []); }
     return result;
   }
   return (
@@ -545,12 +681,13 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
             { label: "Export project copy…", run: () => void runFileAction(exportProject) },
           ] },
           { label: "Edit", items: [
-            { label: "New node", run: nodes.create },
+            { label: "New node", run: () => void requestPinFor("Create node").then(ok => { if (ok) nodes.create(); }) },
             ...(project.devices.length ? [{ label: "Edit nodes", run: () => selectMarker(project.devices[0]!.id) }] : []),
             { label: "New fixture", run: () => editPatch(true) },
             { label: "Fixture library", run: () => inspect("Fixture library") },
             { label: "Edit patch", run: () => editPatch(false) },
           ] },
+          { label: "Network", items: [{ label: "Network settings", run: () => inspect("Network settings") }] },
           { label: "View", items: [
             { label: showPatch ? "Hide patch editor" : "Show patch editor", run: () => setShowPatch(!showPatch) },
             { label: "Scenes & web access", run: showScenes },
@@ -567,6 +704,11 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
         <button className="scene-open" data-active={scenePhase !== "idle"} onClick={showScenes}>
           {scenePhase === "idle" ? "Scenes" : scenePhase}
         </button>
+        <button className={highlight.armed ? "scene-open highlight-live" : "scene-open"} onClick={toggleHighlight}
+          aria-pressed={highlight.armed} disabled={!native || (!highlight.armed && scenePhase !== "idle")}>
+          {highlight.armed ? "Highlight LIVE — Disarm" : "Highlight"}
+        </button>
+        <button className="scene-open" onClick={toggleLayoutLock} aria-pressed={layoutLocked}>{layoutLocked ? "Unlock layout" : "Lock layout"}</button>
         <h1 title={project.name}>{project.name}</h1>
         <span className={dirty || unresolved ? "unsaved" : "saved"} role="status">{dirty || unresolved ? "Unsaved" : hasSavedProject ? "Saved" : "New project"}</span>
         <span role="status" className="receiver" title="Receive only · 0.0.0.0:5568">sACN {monitor.phase}</span>
@@ -578,6 +720,9 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
         {fixtureDraftCount > 0 && <p role="status">Apply or discard pending fixture edits before saving.{" "}
           <button className="scene-open" onClick={() => editPatch(false)}>Review fixture edits</button>
         </p>}
+        {highlight.armed && <p role="alert">Highlight LIVE: {Math.ceil(highlight.remainingMs / 1000)} seconds remaining. Output may override the entire selected universe.</p>}
+        {!highlightKnown && native && <p role="alert">Highlight status unavailable. Output state is unknown.</p>}
+        {highlight.warning && <p role="alert">{highlight.warning}</p>}
         {monitor.error && <p role="alert">{monitor.error}</p>}
         {projectError && <p role="alert">{projectError}</p>}
         {projectMessage && <p role="status">{projectMessage}</p>}
@@ -585,21 +730,21 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
           <div id="venue-plan" className="central-plan">
             {selectedPage ? (
               <PdfPlanPlot
-                {...editor} library={library} frames={monitor.frames}
+                {...editor} onSelect={selectPlotMarker} onSelectionChange={setSelectionIds} layoutLocked={layoutLocked} onResizeMarkers={resizeMarkers} library={library} frames={monitor.frames}
                 page={selectedPage}
                 pages={project.pages}
                 placements={project.placements}
                 assets={projectAssetSourceV1}
                 labels={[
                   ...project.fixtures.map(item => ({ target: { kind: "fixture" as const, id: item.id }, label: item.name })),
-                  ...nodes.plotted.map(item => ({ target: { kind: "device" as const, id: item.id }, label: item.name, detail: item.detail })),
+                  ...nodes.plotted.map(item => ({ target: { kind: "device" as const, id: item.id }, label: item.name, detail: item.detail, markerSize: item.markerSize })),
                 ]}
                 onPlacementsChanged={changePagePlacements}
-                onPageChange={page => { onSelect(null); setSelectedPageId(page.id); }}
-                onPlaceTarget={hasUnplaced ? placeTarget : undefined}
+                onPageChange={page => { onSelect(null); setSelectionIds([]); setSelectedPageId(page.id); }}
+                onPlaceTarget={hasUnplaced && !layoutLocked ? placeTarget : undefined}
               />
             ) : (
-              <FixturePlot key={sceneProjectGeneration} devices={nodes.plotted} onMoveDevices={nodes.move} {...editor} onChange={changeFixtures} frames={monitor.frames} library={library} />
+              <FixturePlot key={sceneProjectGeneration} devices={nodes.plotted} onMoveDevices={updates => { if (!layoutLocked) nodes.move(updates); }} {...editor} onSelect={selectPlotMarker} onSelectionChange={setSelectionIds} layoutLocked={layoutLocked} onResizeMarkers={resizeMarkers} onChange={next => { if (!layoutLocked) changeFixtures(next); }} frames={monitor.frames} library={library} />
             )}
           </div>
           <aside hidden={!showPatch} id="patch-editor" className="side-editor" aria-label="Fixture patch and scenes">
@@ -608,16 +753,16 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
               <button aria-pressed={sidebar === "scenes"} onClick={showScenes}>Scenes</button>
               <button aria-pressed={previewOpen} onClick={togglePreview}>sACN preview</button>
             </div>
-            <div hidden={sidebar !== "scenes"}><SceneConsole key={sceneProjectGeneration} onPhase={setScenePhase} onUnsavedChange={setSceneUnsaved} /></div>
+            <div hidden={sidebar !== "scenes"}><SceneConsole key={sceneProjectGeneration} network={network} visible={showPatch && sidebar === "scenes"} highlightArmed={highlight.armed || !highlightKnown} onNetworkSettings={() => inspect("Network settings")} onPhase={setScenePhase} onUnsavedChange={setSceneUnsaved} /></div>
             {previewOpen && <SacnPreview universe={previewUniverse} onUniverse={setPreviewUniverse}
               frames={monitor.frames} onClose={togglePreview}
-              multicast={monitorMulticast} onMulticast={setMonitorMulticast}
-              multicastInterface={multicastInterface} onMulticastInterface={setMulticastInterface}
+              multicast={network.multicast} onMulticast={() => {}} showNetworkConfig={false}
+              multicastInterface={network.multicastInterface || undefined}
               readDiagnostics={input.diagnostics} readSources={input.sources} />}
             <div hidden={sidebar !== "patch"}>
             {selectedDevice && <NodeEditor device={selectedDevice} devices={project.devices}
               draft={nodes.drafts.get(selectedDevice.id)} onDraft={value => nodes.changeDraft(selectedDevice.id, value)}
-              ip={selectedDevice.offlineIp}
+              ip={selectedDevice.offlineIp} authorize={requestPinFor}
               onApply={nodes.apply} onNew={nodes.create} onSelect={selectMarker}
               onRemove={() => nodes.remove(new Set([selectedDevice.id]))} />}
             <div hidden={!!selectedDevice}>
@@ -628,17 +773,19 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
             </div>
           </aside>
         </div>
-        <dialog ref={dialog} aria-label={panel} className="workflow">
+        <dialog ref={dialog} aria-label={panel} className="workflow" onClose={() => { pinRequest.current?.resolve(false); pinRequest.current = undefined; setPanel(""); setPinPurpose(""); }}>
           <div className="dialog-bar"><strong>{panel}</strong>
-            <button onClick={() => dialog.current?.close()}>Close</button>
+            <button onClick={() => { if (panel === "Verify PIN") cancelPin(); else { setPanel(""); dialog.current?.close(); } }}>Close</button>
           </div>
+          {panel === "Network settings" && <NetworkPanel value={network} onSave={saveNetwork} status={highlight} onStatus={setHighlight} outputBusy={highlight.armed || !highlightKnown || scenePhase !== "idle"} />}
+          {panel === "Verify PIN" && <PinDialog key={pinPurpose} purpose={pinPurpose} onVerify={verifyPin} onCancel={cancelPin} />}
           <div hidden={panel !== "Show import"}>
             {chooseShow && <ShowImportPanel key={sceneProjectGeneration} choose={chooseShow} chooseProfiles={chooseProfiles} library={library} onImport={addShow} onOpenPatch={() => { dialog.current?.close(); editPatch(true); }} />}
           </div>
           {panel === "Fixture library" && <OflPanel addProfile={addOflProfile} />}
           <div hidden={panel !== "Offline nodes"}>
             {chooseNodes && <ImportPanel key={nodes.revision} choose={chooseNodes}
-              projectInventory={nodes.sources} commit={nodes.updateInventory} />}
+              projectInventory={nodes.sources} commit={async value => { if (await requestPinFor("Change imported nodes")) return nodes.updateInventory(value); return "Node change cancelled."; }} />}
             {children}
           </div>
           <div hidden={panel !== "Simulated nodes"}>{inventory}</div>

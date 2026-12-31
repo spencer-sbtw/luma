@@ -12,11 +12,15 @@ export interface PlotMarkerLabel {
   target: PlacementV1["target"];
   label: string;
   detail?: string;
+  markerSize?: number;
 }
 
 export interface PdfPlanPlotProps extends PlotEditorInputV1, Partial<LivePlot> {
   /** Mirror the desktop without enabling placement edits. */
   readOnly?: boolean;
+  layoutLocked?: boolean;
+  onResizeMarkers?: (sizes: Record<string, number>) => void;
+  onSelectionChange?: (ids: readonly string[]) => void;
   /** Optional project pages, used for in-canvas previous/next navigation. */
   pages?: readonly PlanPageV1[];
   onPageChange?: (page: PlanPageV1) => void;

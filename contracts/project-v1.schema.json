@@ -151,7 +151,8 @@
         "panInvert": { "type": "boolean" },
         "tiltInvert": { "type": "boolean" },
         "rotationDeg": { "type": "number", "minimum": 0, "exclusiveMaximum": 360 },
-        "hiddenFromPlot": { "type": "boolean" }
+        "hiddenFromPlot": { "type": "boolean" },
+        "markerSize": { "type": "integer", "minimum": 4, "maximum": 48 }
       },
       "required": ["id", "name", "typeId", "modeId", "patchBreaks"],
       "additionalProperties": false
@@ -181,6 +182,7 @@
         "model": { "$ref": "#/$defs/optionalText" },
         "gridPosition": { "$ref": "#/$defs/gridPosition" },
         "offlineIp": { "type": "string", "format": "ipv4" },
+        "markerSize": { "type": "integer", "minimum": 4, "maximum": 48 },
         "ports": { "type": "array", "items": { "$ref": "#/$defs/devicePort" }, "maxItems": 64 }
       },
       "required": ["id", "name", "ports"],

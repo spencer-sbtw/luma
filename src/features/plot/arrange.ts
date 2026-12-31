@@ -51,3 +51,29 @@ export function inBox(
   const bottom = Math.max(start.y, end.y);
   return items.filter(({ x, y }) => x >= left && x <= right && y >= top && y <= bottom);
 }
+
+export type ResizeHandle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
+
+export function selectionExtent(items: readonly PointItem[]) {
+  const x = extent(items, "x"), y = extent(items, "y");
+  return { left: x.min, top: y.min, width: x.max - x.min, height: y.max - y.min };
+}
+
+/** Affine resize of relative marker centers; anchor the opposite edge, keep order, no flips. */
+export function resizeSelection(items: readonly PointItem[], handle: ResizeHandle, dx: number, dy: number): PointItem[] {
+  if (items.length < 2 || !Number.isFinite(dx) || !Number.isFinite(dy)) return [...items];
+  const { left, top, width, height } = selectionExtent(items);
+  const right = left + width, bottom = top + height;
+  const minSpan = 0.0001;
+  let l = left, r = right, t = top, b = bottom;
+  if (width > 0 && handle.includes("w")) l = Math.max(0, Math.min(right - Math.min(width, minSpan), left + dx));
+  if (width > 0 && handle.includes("e")) r = Math.min(1, Math.max(left + Math.min(width, minSpan), right + dx));
+  if (height > 0 && handle.includes("n")) t = Math.max(0, Math.min(bottom - Math.min(height, minSpan), top + dy));
+  if (height > 0 && handle.includes("s")) b = Math.min(1, Math.max(top + Math.min(height, minSpan), bottom + dy));
+  const bound = (v: number) => Math.max(0, Math.min(1, v));
+  return items.map(item => ({
+    ...item,
+    x: width > 0 ? bound(l + (item.x - left) * (r - l) / width) : item.x,
+    y: height > 0 ? bound(t + (item.y - top) * (b - t) / height) : item.y,
+  }));
+}

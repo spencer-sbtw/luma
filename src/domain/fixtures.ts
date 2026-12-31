@@ -24,6 +24,7 @@ export type Fixture = {
   tiltInvert?: boolean;
   rotationDeg?: number;
   hiddenFromPlot?: boolean;
+  markerSize?: number;
 };
 
 // These generic personalities describe exact, one-based 8-bit channel orders.

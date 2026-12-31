@@ -155,28 +155,28 @@ it("renders without a frame callback and moves selected node dots on the PDF", a
 });
 
 
-it("independently shrinks PDF fixture and node marks without changing locations at zoom", async () => {
+
+it("resizes selected PDF markers with the wheel, but lock mode zooms and prevents edits/placement", async () => {
   const node = { ...placement, target: { kind: "device" as const, id: "rack" }, x: .75 };
-  const changed = vi.fn();
-  const select = vi.fn();
-  render(<PdfPlanPlot page={pageOne} placements={[placement, node]} onPlacementsChanged={changed}
-    onSelect={select} readOnly
-    labels={[{ target: placement.target, label: "Wash" }, { target: node.target, label: "Rack" }]}
-    assets={{ readPdf: async () => new Uint8Array([37, 80, 68, 70]) }} />);
-  const wash = await screen.findByRole("button", { name: "Wash" });
-  const rack = screen.getByRole("button", { name: "Rack" });
-  fireEvent.change(screen.getByRole("slider", { name: "Fixture size" }), { target: { value: "5" } });
-  fireEvent.change(screen.getByRole("slider", { name: "Node size" }), { target: { value: "12" } });
-  expect(wash.style.getPropertyValue("--plot-marker-size")).toBe("5px");
+  const changed = vi.fn(), resize = vi.fn(), place = vi.fn();
+  const props = { page: pageOne, placements: [placement, node], onPlacementsChanged: changed, onResizeMarkers: resize,
+    onPlaceTarget: place, selectedId: node.target.id,
+    labels: [{ target: placement.target, label: "Wash" }, { target: node.target, label: "Rack", markerSize: 12 }],
+    assets: { readPdf: async () => new Uint8Array([37, 80, 68, 70]) } };
+  const { rerender } = render(<PdfPlanPlot {...props} />);
+  const rack = await screen.findByRole("button", { name: "Rack" });
   expect(rack.style.getPropertyValue("--plot-marker-size")).toBe("12px");
-  fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
-  expect(wash.style.transform).toContain("scale(0.833333");
-  expect(wash.style.left).toBe("25%");
+  fireEvent.wheel(rack, { deltaY: -1 });
+  expect(resize).toHaveBeenCalledWith({ rack: 14 });
+  rerender(<PdfPlanPlot {...props} layoutLocked />);
+  expect(screen.queryByRole("button", { name: "Place node" })).toBeNull();
+  fireEvent.wheel(rack, { deltaY: -1 });
+  fireEvent.keyDown(rack, { key: "ArrowRight" });
+  expect(rack.style.transform).toContain("scale(0.892");
   expect(rack.style.left).toBe("75%");
-  expect(wash.style.getPropertyValue("--plot-marker-size")).toBe("5px");
-  fireEvent.click(wash);
-  expect(select).toHaveBeenCalledWith(placement.target.id);
+  expect(resize).toHaveBeenCalledTimes(1);
   expect(changed).not.toHaveBeenCalled();
+  expect(place).not.toHaveBeenCalled();
 });
 
 it("does not revive hidden fixture placements via fallback and preserves them during edits", async () => {

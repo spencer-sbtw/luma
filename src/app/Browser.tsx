@@ -69,9 +69,9 @@ export function MonitorPlot({ token, onDenied }: { token: string; onDenied?: () 
       ? <PdfPlanPlot readOnly {...presentation} frames={frames} page={layout.page} assets={assets}
         placements={layout.placements} onPlacementsChanged={() => {}} selectedId={selectedId} onSelect={onSelect}
         labels={layout.devices.map(node => ({ target: { kind: "device", id: node.id }, label: node.name,
-          detail: node.detail ?? undefined }))} />
+          detail: node.detail ?? undefined, markerSize: node.markerSize }))} />
       : <FixturePlot readOnly {...presentation} frames={frames}
-        devices={layout.devices.map(node => ({ ...node, detail: node.detail ?? undefined }))}
+        devices={layout.devices.map(node => ({ ...node, detail: node.detail ?? undefined, markerSize: node.markerSize }))}
         selectedId={selectedId} onSelect={onSelect} onChange={() => {}} />}
   </>;
 }

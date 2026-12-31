@@ -11,10 +11,10 @@ struct Source {
     first: Instant,
     seen: Instant,
     sequence: u8,
-    priority: u8,
+    pub(crate) priority: u8,
     name: String,
     ip: Option<IpAddr>,
-    slots: Vec<u8>,
+    pub(crate) slots: Vec<u8>,
 }
 
 #[derive(Default)]
@@ -22,18 +22,32 @@ struct Universe {
     observed: BTreeMap<[u8; 16], Source>,
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceSample {
-    cid: String,
+    pub(crate) cid: String,
     name: String,
     ip: Option<IpAddr>,
-    priority: u8,
-    age_ms: u32,
-    slots: Vec<u8>,
+    pub(crate) priority: u8,
+    pub(crate) age_ms: u32,
+    pub(crate) slots: Vec<u8>,
     automatic: bool,
 }
 
+#[cfg(test)]
+impl SourceSample {
+    pub(crate) fn test_sample(cid: &str, priority: u8, age_ms: u32, slots: Vec<u8>) -> Self {
+        Self {
+            cid: cid.into(),
+            name: String::new(),
+            ip: None,
+            priority,
+            age_ms,
+            slots,
+            automatic: false,
+        }
+    }
+}
 pub(super) struct Streams(BTreeMap<u16, Universe>);
 
 pub(super) enum Outcome {

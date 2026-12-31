@@ -10,8 +10,8 @@ it("prioritizes the preview universe only when the patch does not already monito
   const patched = Array.from({ length: maxUniverses + 1 }, (_, index) => index + 1);
   expect(previewUniverseKey(patched, null)).toBe(patched.join(","));
   expect(previewUniverseKey(patched, 2)).toBe(patched.join(","));
-  expect(previewUniverseKey(patched, 17).split(",").slice(0, maxUniverses))
-    .toEqual(["17", ...patched.slice(0, 15).map(String)]);
+  expect(previewUniverseKey(patched, maxUniverses + 1).split(",").slice(0, maxUniverses))
+    .toEqual([String(maxUniverses + 1), ...patched.slice(0, maxUniverses - 1).map(String)]);
 });
 
 it("shows fresh slot levels without turning absent or stale slots into zero", () => {

@@ -11,10 +11,10 @@ import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import type { PdfPlanPlotProps, PlacementV1 } from "./pdfPlanTypes";
 import { usePdfRaster } from "./usePdfRaster";
 import { usePlotSelection } from "./usePlotSelection";
-import { useMarkerSizes } from "./useMarkerSizes";
+import { markerProps, resizeMarkers } from "./useMarkerSizes";
 import { clampZoom, maximumZoom, minimumZoom, screenToPlan } from "./planCoordinates";
 import "./plot.css";
-import { fixtureMarkers, FixtureLight, FixtureDetails } from "./FixtureLight";
+import { useFixtureMarkers, FixtureLight, FixtureDetails } from "./FixtureLight";
 
 const maximumPdfBytes = 256 * 1024 * 1024;
 const maximumPdfPages = 512;
@@ -44,12 +44,12 @@ export function PdfPlanPlot({
   placements,
   assets,
   labels = [],
-  fixtures = [], frames = [], library, selectedId, onSelect,
+  fixtures = [], frames = [], library, selectedId, onSelect, onSelectionChange,
   onPlacementsChanged,
   onPageChange,
-  onPlaceTarget, readOnly = false,
+  onPlaceTarget, readOnly = false, layoutLocked, onResizeMarkers,
 }: PdfPlanPlotProps) {
-  const sizes = useMarkerSizes();
+
   const viewportRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const dragRef = useRef<DragState | null>(null);
@@ -63,7 +63,7 @@ export function PdfPlanPlot({
   const [placeKind, setPlaceKind] = useState<"fixture" | "device" | null>(null);
   const [localSelection, setLocalSelection] = useState<string | null>(null);
   const selectedTargetId = selectedId === undefined ? localSelection : selectedId;
-  const markers = new Map(fixtureMarkers(fixtures, frames, library).map(marker => [marker.fixture.id, marker]));
+  const markers = new Map(useFixtureMarkers(fixtures, frames, library).map(marker => [marker.fixture.id, marker]));
   const [errorMessage, setErrorMessage] = useState("");
   const readPdf = assets.readPdf;
 
@@ -154,11 +154,11 @@ export function PdfPlanPlot({
   }, []);
 
   const selection = usePlotSelection({
-    surface, active: selectedTargetId, step: 0.002, readOnly,
+    surface, active: selectedTargetId, step: 0.002, readOnly, layoutLocked, zoom, onSelectionChange,
     items: pagePlacements.map(item => ({ id: item.target.id, x: item.x, y: item.y })),
     select(id) { setLocalSelection(id); onSelect?.(id); },
     commit(points) {
-      if (readOnly) return;
+      if (readOnly || layoutLocked) return;
       const moved = new Map(points.map(point => [point.id, point]));
       onPlacementsChanged(allPagePlacements.map(item => {
         const point = moved.get(item.target.id);
@@ -181,7 +181,7 @@ export function PdfPlanPlot({
   }
 
   function beginPan(event: ReactPointerEvent<HTMLDivElement>) {
-    if (event.button !== 0 || !event.isPrimary || placeKind) return;
+    if (event.button !== 0 || !event.isPrimary || (placeKind && !layoutLocked)) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     dragRef.current = {
       pointerId: event.pointerId, targetId: "", clientX: event.clientX, clientY: event.clientY,
@@ -196,7 +196,7 @@ export function PdfPlanPlot({
   }
 
   function placeAtPointer(event: ReactPointerEvent<HTMLDivElement>) {
-    if (!placeKind || !pageSize || !onPlaceTarget) return;
+    if (layoutLocked || !placeKind || !pageSize || !onPlaceTarget) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const point = screenToPlan(
       { x: event.clientX, y: event.clientY },
@@ -237,8 +237,8 @@ export function PdfPlanPlot({
           <button type="button" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}>Fit</button>
         </div>
       </div>
-      {sizes.controls}
-      {!readOnly && onPlaceTarget && (
+
+      {!readOnly && !layoutLocked && onPlaceTarget && (
         <div className="pdf-place-controls" role="group" aria-label="Place a project item">
           <button type="button" aria-pressed={placeKind === "fixture"}
             onClick={() => setPlaceKind(placeKind === "fixture" ? null : "fixture")}>Place fixture</button>
@@ -248,12 +248,12 @@ export function PdfPlanPlot({
         </div>
       )}
       <div
-        className={`plot-field pdf-plan-field${placeKind ? " is-placing" : ""}`}
+        className={`plot-field pdf-plan-field${placeKind && !layoutLocked ? " is-placing" : ""}`}
         ref={viewportRef}
         {...selection.field}
         onWheel={handleWheel}
         onPointerDown={event => {
-          if (placeKind) placeAtPointer(event);
+          if (placeKind && !layoutLocked) placeAtPointer(event);
           else if (event.shiftKey || event.ctrlKey || event.metaKey) selection.field.onPointerDown?.(event);
           else beginPan(event);
         }}
@@ -291,21 +291,35 @@ export function PdfPlanPlot({
             <canvas ref={canvasRef} className="pdf-plan-canvas" aria-label="PDF venue plan page" />
             {detail}
             {selection.box}
+            {selection.bounding}
             <div className="pdf-placement-layer" aria-label="Project placements">
               {pageSize && pagePlacements.map(placement => {
                 const key = `${placement.target.kind}:${placement.target.id}`;
                 const label = labelsByTarget.get(key);
+                const position = selection.position(placement.target.id, placement.x, placement.y);
                 const marker = placement.target.kind === "fixture" && markers.get(placement.target.id);
+                const appearance = markerProps(placement.target.kind, marker ? marker.fixture.markerSize : label?.markerSize);
                 return (
                   <button
                     type="button"
                     key={key}
                     className={`plot-marker pdf-placement ${placement.target.kind}`}
-                    data-compact={sizes.markerProps(placement.target.kind)["data-compact"]}
+                    data-compact={appearance["data-compact"]}
+                    onWheel={event => {
+                      if (readOnly || layoutLocked || !onResizeMarkers || !selection.selectedIds.includes(placement.target.id)) return;
+                      event.stopPropagation();
+                      event.preventDefault();
+                      const changes = resizeMarkers(pagePlacements.map(item => ({
+                        id: item.target.id, kind: item.target.kind,
+                        size: item.target.kind === "fixture" ? markers.get(item.target.id)?.fixture.markerSize :
+                          labelsByTarget.get(`device:${item.target.id}`)?.markerSize,
+                      })), selection.selectedIds, event.deltaY);
+                      if (Object.keys(changes).length) onResizeMarkers(changes);
+                    }}
                     style={{
-                      ...sizes.markerProps(placement.target.kind).style,
-                      left: `${placement.x * 100}%`,
-                      top: `${placement.y * 100}%`,
+                      ...appearance.style,
+                      left: `${position.x * 100}%`,
+                      top: `${position.y * 100}%`,
                       transform: `translate(-50%, -50%) scale(${1 / zoom}) rotate(${placement.rotationDeg}deg)`,
                     }}
                     aria-label={marker ? marker.label : `${label?.label ?? `${placement.target.kind} ${placement.target.id}`}${label?.detail ? `, ${label.detail}` : ""}`}

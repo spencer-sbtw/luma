@@ -1,5 +1,6 @@
-import { modeFor, type Fixture, type Profile } from "../../domain/fixtures";
-import type { Frame } from "../../domain/frames";
+import { memo, useMemo } from "react";
+import { profiles, type Fixture, type Mode, type Profile } from "../../domain/fixtures";
+import { staleMs, type Frame } from "../../domain/frames";
 import { projectLight } from "./light";
 
 export type LivePlot = {
@@ -10,11 +11,8 @@ export type LivePlot = {
   onSelect: (id: string | null) => void;
 };
 
-export function fixtureMarkers(fixtures: readonly Fixture[], frames: readonly Frame[], library?: readonly Profile[]) {
-  const byUniverse = new Map(frames.map(frame => [frame.universe, frame]));
-  return fixtures.filter(fixture => !fixture.hiddenFromPlot).map(fixture => {
-    const mode = modeFor(fixture, library);
-    const light = projectLight(mode, fixture.address, byUniverse.get(fixture.universe), fixture);
+function makeMarker(fixture: Fixture, mode: Mode | undefined, frame: Frame | undefined) {
+    const light = projectLight(mode, fixture.address, frame, fixture);
     const level = light.state === "Current" ? light.colourUnsupported ? "Movement only" : `${light.percent}%` : light.state;
     const detail = light.state === "Current"
       ? [
@@ -28,12 +26,61 @@ export function fixtureMarkers(fixtures: readonly Fixture[], frames: readonly Fr
       ].filter(Boolean).join(" · ")
       : light.state;
     return { fixture, light, level, detail, pixelCount: mode?.pixels?.length ?? 0, label: `${fixture.name}, universe ${fixture.universe}, address ${fixture.address}, ${detail}` };
-  });
 }
 
-type Marker = ReturnType<typeof fixtureMarkers>[number];
+type Marker = ReturnType<typeof makeMarker>;
 
-export function FixtureLight({ marker: { fixture, light, level, pixelCount } }: { marker: Marker }) {
+// Cache is scoped to a single plot and recreated whenever the immutable fixture
+// or profile library changes. Never ignore missing, stale or truncated frames.
+function sameFixtureFrame(a: Frame | undefined, b: Frame | undefined, fixture: Fixture, mode?: Mode) {
+  if (!mode || a === b) return true;
+  if (!a || !b) return false;
+  const staleA = a.ageMs >= staleMs, staleB = b.ageMs >= staleMs;
+  if (staleA || staleB) return staleA === staleB;
+  const start = fixture.address - 1, end = start + mode.footprint;
+  if (a.slots.length < end || b.slots.length < end) return (a.slots.length < end) === (b.slots.length < end);
+  for (let i = start; i < end; i++) if (a.slots[i] !== b.slots[i]) return false;
+  return true;
+}
+
+export function createFixtureMarkerProjector(fixtures: readonly Fixture[], library = profiles) {
+  const byProfile = new Map<string, Map<string, Mode>>();
+  for (const profile of library) {
+    if (byProfile.has(profile.id)) continue;
+    const modes = new Map<string, Mode>();
+    for (const mode of profile.modes) if (!modes.has(mode.id)) modes.set(mode.id, mode);
+    byProfile.set(profile.id, modes);
+  }
+  const entries = fixtures.filter(fixture => !fixture.hiddenFromPlot).map(fixture => ({
+    fixture, mode: byProfile.get(fixture.profileId)?.get(fixture.modeId),
+  }));
+  let previousFrames = new Map<number, Frame>();
+  let previous: Marker[] | undefined;
+  return (frames: readonly Frame[]) => {
+    const byUniverse = new Map(frames.map(frame => [frame.universe, frame]));
+    let changed = !previous;
+    const next = entries.map(({ fixture, mode }, index) => {
+      const frame = byUniverse.get(fixture.universe);
+      if (previous && sameFixtureFrame(previousFrames.get(fixture.universe), frame, fixture, mode)) return previous[index]!;
+      changed = true;
+      return makeMarker(fixture, mode, frame);
+    });
+    previousFrames = byUniverse;
+    if (changed) previous = next;
+    return previous!;
+  };
+}
+
+export function fixtureMarkers(fixtures: readonly Fixture[], frames: readonly Frame[], library?: readonly Profile[]) {
+  return createFixtureMarkerProjector(fixtures, library)(frames);
+}
+
+export function useFixtureMarkers(fixtures: readonly Fixture[], frames: readonly Frame[], library?: readonly Profile[]) {
+  const project = useMemo(() => createFixtureMarkerProjector(fixtures, library), [fixtures, library]);
+  return useMemo(() => project(frames), [project, frames]);
+}
+
+export const FixtureLight = memo(function FixtureLight({ marker: { fixture, light, level, pixelCount } }: { marker: Marker }) {
   const current = light.state === "Current" ? light : undefined;
   const pixels = current?.pixels ?? (pixelCount ? Array<null>(pixelCount).fill(null) : undefined);
   const direction = current?.direction;
@@ -62,7 +109,7 @@ export function FixtureLight({ marker: { fixture, light, level, pixelCount } }: 
       </span>
     </>
   );
-}
+});
 
 export function FixtureDetails({ marker: selected }: { marker: Marker }) {
   return (

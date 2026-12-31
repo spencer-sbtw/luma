@@ -17,14 +17,16 @@ it("moves and configures a reviewed node and undoes its import without deleting 
   render(<Desk input={input} title="Test" chooseNodes={chooseNodes} />);
   menu("Edit");
   menu("New node");
+  await screen.findByRole("button", { name: "Node 1" });
   menu("File");
   menu("Import");
   menu("dmXLAN…");
   fireEvent.click(screen.getByText("Choose dmXLAN file"));
   fireEvent.click(await screen.findByText("Select all eligible"));
   fireEvent.click(screen.getByText("Add selected (1)"));
+  await screen.findByText("Undo last import");
   fireEvent.click(screen.getByText("Close"));
-  const dot = screen.getByRole("button", { name: /Stage rack, 192/ });
+  const dot = await screen.findByRole("button", { name: /Stage rack, 192/ });
   const x = parseFloat(dot.style.left);
   fireEvent.keyDown(dot, { key: "ArrowRight" });
   expect(parseFloat(dot.style.left)).toBeCloseTo(x + 1);
@@ -33,10 +35,11 @@ it("moves and configures a reviewed node and undoes its import without deleting 
   fireEvent.click(dot);
   expect(screen.getByLabelText("Node name")).toHaveProperty("value", "Upstage rack");
   fireEvent.click(screen.getByRole("button", { name: "Apply changes" }));
-  expect(screen.getByRole("button", { name: /Upstage rack, 192/ })).toBe(dot);
+  expect(await screen.findByRole("button", { name: /Upstage rack, 192/ })).toBe(dot);
   menu("View");
   menu("Offline nodes");
   fireEvent.click(screen.getByText("Undo last import"));
+  await screen.findByText("Last import undone.");
   fireEvent.click(screen.getByText("Close"));
   expect(screen.queryByRole("button", { name: /Upstage rack/ })).toBeNull();
   expect(screen.getByRole("button", { name: "Node 1" })).toBeTruthy();
@@ -80,26 +83,26 @@ it("opens desktop scenes beside the fixture patch without a modal", () => {
 
 it("uses the existing receive-only subscription for the optional sACN pane", async () => {
   const input = setup();
-  await waitFor(() => expect(input.start).toHaveBeenCalledWith("0.0.0.0", [1]));
+  await waitFor(() => expect(input.start).toHaveBeenCalledWith("0.0.0.0", [1], true));
   expect(screen.queryByRole("region", { name: "sACN preview" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "sACN preview" }));
   fireEvent.click(screen.getByRole("button", { name: "Next universe" }));
-  await waitFor(() => expect(input.start).toHaveBeenLastCalledWith("0.0.0.0", [2, 1]));
+  await waitFor(() => expect(input.start).toHaveBeenLastCalledWith("0.0.0.0", [2, 1], true));
   fireEvent.change(screen.getByLabelText("Preview universe"), { target: { value: "42" } });
   fireEvent.click(screen.getByRole("button", { name: "View" }));
-  await waitFor(() => expect(input.start).toHaveBeenLastCalledWith("0.0.0.0", [42, 1]));
+  await waitFor(() => expect(input.start).toHaveBeenLastCalledWith("0.0.0.0", [42, 1], true));
   fireEvent.click(screen.getByRole("button", { name: "Close preview" }));
-  await waitFor(() => expect(input.start).toHaveBeenLastCalledWith("0.0.0.0", [1]));
+  await waitFor(() => expect(input.start).toHaveBeenLastCalledWith("0.0.0.0", [1], true));
   expect(screen.queryByRole("region", { name: "sACN preview" })).toBeNull();
 });
 
 it("automatically listens on all interfaces and follows the patch", async () => {
   const input = setup();
   await screen.findByText("50%");
-  expect(input.start).toHaveBeenCalledWith("0.0.0.0", [1]);
+  expect(input.start).toHaveBeenCalledWith("0.0.0.0", [1], true);
   fireEvent.change(screen.getByLabelText("sACN universe"), { target: { value: "2" } });
   fireEvent.click(screen.getByText("Apply changes"));
-  await waitFor(() => expect(input.start).toHaveBeenCalledWith("0.0.0.0", [2]));
+  await waitFor(() => expect(input.start).toHaveBeenCalledWith("0.0.0.0", [2], true));
   expect(input.stop).not.toHaveBeenCalled();
   expect(screen.queryByText("50%")).toBeNull();
 });
@@ -326,7 +329,7 @@ it("saves moved blank-grid fixtures and nodes, and restores their patch and posi
   const fixtureX = parseFloat(fixture.style.left);
   menu("Edit");
   menu("New node");
-  const node = screen.getByRole("button", { name: "Node 1" });
+  const node = await screen.findByRole("button", { name: "Node 1" });
   fireEvent.keyDown(node, { key: "ArrowRight" });
   const nodeX = parseFloat(node.style.left);
 
@@ -337,6 +340,7 @@ it("saves moved blank-grid fixtures and nodes, and restores their patch and posi
   expect(saveProject).not.toHaveBeenCalled();
 
   fireEvent.click(screen.getByRole("button", { name: "Apply changes" }));
+  await screen.findByRole("button", { name: "Grid rack" });
   menu("File");
   fireEvent.click(screen.getByRole("menuitem", { name: /^Save project/ }));
   await screen.findByText("Saved project as Grid.luma.");
@@ -372,6 +376,7 @@ it("starts a fresh show only after confirmation and saves without the previous p
     fireEvent.click(screen.getByRole("button", { name: "Add fixture" }));
     menu("Edit");
     menu("New node");
+    await screen.findByRole("button", { name: "Node 1" });
     menu("File");
     menu("New Show");
     expect(newShow).not.toHaveBeenCalled();

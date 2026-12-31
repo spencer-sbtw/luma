@@ -25,7 +25,7 @@ export function PatchEditor({ fixtures, selectedId, onSelect, onChange, onDraftC
   const profile = profiles.find(item => item.id === draft.profileId);
   const mode = modeFor(draft, profiles);
   // The plot may move a fixture while its patch is being edited.
-  const candidate = { ...draft, name: draft.name.trim(), x: base.x, y: base.y, hiddenFromPlot: base.hiddenFromPlot };
+  const candidate = { ...draft, name: draft.name.trim(), x: base.x, y: base.y, hiddenFromPlot: base.hiddenFromPlot, markerSize: base.markerSize };
   const issues = validateFixture(candidate, fixtures, profiles);
 
   function update(changes: Partial<Fixture>) {

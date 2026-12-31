@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { z } from "zod";
+import { defaultNetwork, validateNetwork, type NetworkSettings } from "../settings/network";
 import {
   sceneRequest, webAccess, webSignInLink, type SceneAction, type SceneState, type WebAccess,
 } from "../../shared/scenes";
@@ -41,9 +41,13 @@ const time = (ms: number) => (ms / 1000).toFixed(2) + " s";
 type Props = {
   onPhase?: (phase: string) => void;
   onUnsavedChange?: (unsaved: boolean) => void;
+  network?: NetworkSettings;
+  onNetworkSettings?: () => void;
+  visible?: boolean;
+  highlightArmed?: boolean;
 };
 
-export function SceneConsole({ onPhase, onUnsavedChange }: Props) {
+export function SceneConsole({ onPhase, onUnsavedChange, network = defaultNetwork, onNetworkSettings, visible = true, highlightArmed = false }: Props) {
   const [state, setState] = useState<SceneState>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -75,11 +79,11 @@ export function SceneConsole({ onPhase, onUnsavedChange }: Props) {
         if (version !== generation.current) return;
         setOffline(true);
       }
-      timer = window.setTimeout(refresh, 500);
+      timer = window.setTimeout(refresh, visible ? 500 : 1500);
     }
     void refresh();
     return () => { generation.current++; window.clearTimeout(timer); };
-  }, [busy]);
+  }, [busy, visible]);
 
   async function run(action: SceneAction) {
     if (busy) return;
@@ -120,36 +124,17 @@ export function SceneConsole({ onPhase, onUnsavedChange }: Props) {
       <div><strong>Output {target}</strong>
         {output && <button disabled={busy} onClick={() => void run({ op: "disarm" })}>Disarm</button>}
       </div>
-      {!output && <details>
-        <summary>Configure live output</summary>
-        <form onSubmit={event => {
-          event.preventDefault();
-          const data = new FormData(event.currentTarget);
-          const destination = String(data.get("destination")).trim();
-          const priority = Number(data.get("priority"));
-          const outputInterface = String(data.get("outputInterface")).trim();
-          const firstOctet = Number(outputInterface.split(".")[0]);
-          if (!z.ipv4().safeParse(outputInterface).success || firstOctet < 1 || firstOctet > 223) {
-            setError("Enter the local IPv4 address of the output adapter (not the node address).");
-            return;
-          }
-          const parts = destination.split(".");
-          if (destination !== "multicast" && (parts.length !== 4 ||
-            parts.some(part => !/^(0|[1-9]\d{0,2})$/.test(part) || Number(part) > 255) ||
-            Number(parts[0]) < 1 || Number(parts[0]) >= 224)) {
-            setError("Enter a unicast IPv4 address or multicast.");
-            return;
-          }
-          if (window.confirm(`Arm live sACN to ${destination} via ${outputInterface} at priority ${priority}? Only the desktop can start output.`))
+      {!output && <div>
+        <small>Configured output: {network.destination} via {network.outputInterface || "not configured"} at priority {network.priority}.</small>
+        {onNetworkSettings && <button type="button" onClick={onNetworkSettings}>Network settings</button>}
+        <button disabled={!idle || highlightArmed} onClick={() => {
+          const invalid = validateNetwork(network, true);
+          if (invalid) { setError(invalid); return; }
+          const { destination, priority, outputInterface } = network;
+          if (window.confirm("Arm live sACN to " + destination + " via " + outputInterface + " at priority " + priority + "? Only the desktop can start output."))
             void run({ op: "arm", destination, priority, outputInterface });
-        }}>
-          <label>Destination<input name="destination" defaultValue="multicast" required placeholder="IPv4 or multicast" /></label>
-          <label>Output interface (local IPv4)<input name="outputInterface" required placeholder="e.g. 192.168.1.20" /></label>
-          <small>Enter the IP of this computer's lighting network adapter. No automatic fallback. Receive interface is separate.</small>
-          <label>Priority<input type="number" name="priority" min="0" max="200" defaultValue="100" required /></label>
-          <button disabled={!idle}>Arm output</button>
-        </form>
-      </details>}
+        }}>Arm output</button>
+      </div>}
       <p>Record at 30 fps. Session recording limit 384 MiB.</p>
       <form onSubmit={event => {
         event.preventDefault();
@@ -161,14 +146,14 @@ export function SceneConsole({ onPhase, onUnsavedChange }: Props) {
           setError("Enter a scene name and keep the last universe at or below 63999.");
           return;
         }
-        void run({ op: "record", name, first, count, multicast: !data.has("unicastOnly"), seconds: Number(data.get("seconds")) });
+        void run({ op: "record", name, first, count, multicast: network.multicast, seconds: Number(data.get("seconds")) });
       }}>
         <label>Scene name<input name="name" required /></label>
         <label>First universe<input type="number" name="first" min="1" max="63999" defaultValue="1" required /></label>
         <label>Count<input type="number" name="count" min="1" max="512" defaultValue="300" required /></label>
         <label>Seconds<input type="number" name="seconds" min="1" max="60" defaultValue="10" required /></label>
-        <label><input type="checkbox" name="unicastOnly" /> Unicast only</label>
-        <button disabled={!idle}>Record</button>
+        <small>Receive: {network.multicast ? "multicast + unicast" : "unicast only"} via {network.multicastInterface || "Auto"} (Network settings).</small>
+        <button disabled={!idle || highlightArmed}>Record</button>
       </form>
       <div>
         <label>Recorded scenes<select value={scene?.id ?? ""} onChange={event => {

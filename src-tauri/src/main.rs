@@ -31,17 +31,19 @@ struct PlotLayout {
 }
 
 #[derive(PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct PlotDevice {
     id: String,
     name: String,
     detail: Option<String>,
     x: f64,
     y: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    marker_size: Option<u8>,
 }
 
 #[derive(PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct PlotMarker {
     id: String,
     name: String,
@@ -51,6 +53,91 @@ struct PlotMarker {
     universe: u16,
     address: u16,
     channels: std::collections::BTreeMap<String, u16>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pixels: Vec<std::collections::BTreeMap<String, u16>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pan_invert: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tilt_invert: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rotation_deg: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hidden_from_plot: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    marker_size: Option<u8>,
+}
+
+fn valid_plot_marker(m: &PlotMarker) -> bool {
+    if m.id.len() != 36
+        || m.name.len() > 512
+        || !(0.0..=100.0).contains(&m.x)
+        || !(0.0..=100.0).contains(&m.y)
+        || !(1..=63999).contains(&m.universe)
+        || !(1..=512).contains(&m.address)
+        || m.rotation_deg.is_some_and(|v| !(0.0..360.0).contains(&v))
+        || m.marker_size.is_some_and(|size| !(4..=48).contains(&size))
+    {
+        return false;
+    }
+    let remaining = 513 - m.address;
+    let footprint = m.footprint.unwrap_or(remaining);
+    if !(1..=remaining).contains(&footprint) || m.pixels.len() > 512 {
+        return false;
+    }
+    let colour = |k: &str| {
+        matches!(
+            k,
+            "intensity" | "red" | "green" | "blue" | "white" | "amber"
+        )
+    };
+    m.channels.iter().all(|(k, v)| {
+        (colour(k) || matches!(k.as_str(), "pan" | "tilt" | "panFine" | "tiltFine"))
+            && (1..=footprint).contains(v)
+    }) && m.pixels.iter().all(|pixel| {
+        pixel
+            .iter()
+            .all(|(k, v)| colour(k) && (1..=footprint).contains(v))
+    })
+}
+
+#[cfg(test)]
+mod plot_marker_tests {
+    use super::*;
+
+    #[test]
+    fn accepts_legacy_and_visual_plot_markers_with_bounded_offsets() {
+        let old = json!({"id":"00000000-0000-4000-8000-000000000001","name":"Fixture",
+            "x":0.0,"y":100.0,"universe":2,"address":509,"footprint":4,"channels":{"red":1}});
+        let legacy: PlotMarker = serde_json::from_value(old.clone()).unwrap();
+        assert!(valid_plot_marker(&legacy));
+        assert_eq!(serde_json::to_value(&legacy).unwrap(), old);
+        let mut visual = old;
+        visual["channels"] = json!({"pan":1,"tiltFine":2});
+        visual["pixels"] = json!([{"red":3,"blue":4}]);
+        visual["panInvert"] = json!(true);
+        visual["tiltInvert"] = json!(false);
+        visual["rotationDeg"] = json!(90.0);
+        visual["hiddenFromPlot"] = json!(true);
+        visual["markerSize"] = json!(35);
+        let marker: PlotMarker = serde_json::from_value(visual.clone()).unwrap();
+        assert!(valid_plot_marker(&marker));
+        assert_eq!(serde_json::to_value(&marker).unwrap(), visual);
+        for (key, value) in [
+            ("address", json!(510)),
+            ("rotationDeg", json!(360.0)),
+            ("markerSize", json!(49)),
+            ("channels", json!({"panFine":5})),
+            ("pixels", json!([{"tilt":1}])),
+            ("pixels", json!([{"red":5}])),
+            ("pixels", json!(vec![json!({}); 513])),
+        ] {
+            let mut invalid = visual.clone();
+            invalid[key] = value;
+            assert!(!valid_plot_marker(
+                &serde_json::from_value(invalid).unwrap()
+            ));
+        }
+    }
 }
 
 #[tauri::command]
@@ -73,24 +160,11 @@ fn publish_plot_v1(state: State<'_, Plot>, layout: PlotLayout) -> Result<(), &'s
             d.id.len() != 36
                 || d.name.len() > 512
                 || d.detail.as_ref().is_some_and(|v| v.len() > 1024)
+                || d.marker_size.is_some_and(|size| !(4..=48).contains(&size))
                 || !(0.0..=100.0).contains(&d.x)
                 || !(0.0..=100.0).contains(&d.y)
         })
-        || layout.markers.iter().any(|m| {
-            m.id.len() != 36
-                || m.name.len() > 512
-                || m.footprint.is_some_and(|v| !(1..=512).contains(&v))
-                || !(0.0..=100.0).contains(&m.x)
-                || !(0.0..=100.0).contains(&m.y)
-                || !(1..=63999).contains(&m.universe)
-                || !(1..=512).contains(&m.address)
-                || m.channels.iter().any(|(k, v)| {
-                    !matches!(
-                        k.as_str(),
-                        "intensity" | "red" | "green" | "blue" | "white" | "amber"
-                    ) || !(1..=512).contains(v)
-                })
-        })
+        || layout.markers.iter().any(|m| !valid_plot_marker(m))
     {
         return Err("Invalid plot");
     }
@@ -103,9 +177,73 @@ fn publish_plot_v1(state: State<'_, Plot>, layout: PlotLayout) -> Result<(), &'s
 }
 
 #[tauri::command]
-fn scene_v1(scenes: State<'_, Scenes>, action: Action) -> Result<Value, String> {
-    scenes.run(action, true)
+fn scene_v1(
+    scenes: State<'_, Scenes>,
+    highlight: State<'_, luma::highlight::Highlight>,
+    action: Action,
+) -> Result<Value, String> {
+    let blocked = matches!(
+        &action,
+        Action::Arm { .. } | Action::Play { .. } | Action::Record { .. } | Action::Resume { .. }
+    );
+    highlight.scene_guard(blocked, || scenes.run(action, true))
 }
+#[tauri::command]
+fn highlight_status_v1(
+    highlight: State<'_, luma::highlight::Highlight>,
+) -> Result<luma::highlight::Status, &'static str> {
+    highlight.status()
+}
+#[tauri::command(rename_all = "camelCase")]
+fn highlight_set_pin_v1(
+    highlight: State<'_, luma::highlight::Highlight>,
+    current_pin: Option<String>,
+    new_pin: String,
+) -> Result<luma::highlight::Status, &'static str> {
+    highlight.set_pin(current_pin.as_deref(), &new_pin)
+}
+#[tauri::command]
+fn highlight_verify_pin_v1(
+    highlight: State<'_, luma::highlight::Highlight>,
+    pin: String,
+) -> Result<bool, &'static str> {
+    highlight.verify_pin(&pin)
+}
+#[tauri::command(rename_all = "camelCase")]
+fn highlight_arm_v1(
+    highlight: State<'_, luma::highlight::Highlight>,
+    scenes: State<'_, Scenes>,
+    pin: String,
+    source_ip: String,
+    destination: String,
+    priority: u8,
+) -> Result<luma::highlight::Status, &'static str> {
+    highlight.arm(&pin, &source_ip, &destination, priority, || {
+        scenes
+            .run(Action::Status, true)
+            .is_ok_and(|s| s["phase"] == "idle" && s["armed"].is_null())
+    })
+}
+#[tauri::command(rename_all = "camelCase")]
+fn highlight_selection_v1(
+    highlight: State<'_, luma::highlight::Highlight>,
+    store: State<'_, ProjectStore>,
+    project: ProjectV1,
+    selected_ids: Vec<String>,
+) -> Result<luma::highlight::Status, &'static str> {
+    if store.validate_live_project(&project).is_err() {
+        let _ = highlight.disable();
+        return Err("Project patch validation failed");
+    }
+    highlight.selection(&project, &selected_ids)
+}
+#[tauri::command]
+fn highlight_disable_v1(
+    highlight: State<'_, luma::highlight::Highlight>,
+) -> Result<luma::highlight::Status, &'static str> {
+    highlight.disable()
+}
+
 #[tauri::command]
 fn web_info_v1(host: State<'_, Result<WebHost, String>>) -> Result<Value, String> {
     host.inner()
@@ -170,7 +308,9 @@ struct ImportPdfValue {
 #[tauri::command]
 async fn open_project_v1(
     store: State<'_, ProjectStore>,
+    highlight: State<'_, luma::highlight::Highlight>,
 ) -> Result<FileCommandResultV1<OpenProjectValue>, ProjectErrorV1> {
+    let _ = highlight.disable();
     let Some(file) = rfd::AsyncFileDialog::new()
         .add_filter("Luma project", &["luma"])
         .pick_file()
@@ -195,7 +335,12 @@ async fn open_project_v1(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-fn new_show_v1(store: State<'_, ProjectStore>, allow_discard: bool) -> Result<(), ProjectErrorV1> {
+fn new_show_v1(
+    store: State<'_, ProjectStore>,
+    highlight: State<'_, luma::highlight::Highlight>,
+    allow_discard: bool,
+) -> Result<(), ProjectErrorV1> {
+    let _ = highlight.disable();
     store.new_show(allow_discard)
 }
 
@@ -214,7 +359,9 @@ struct RecentProjectValue {
 #[tauri::command]
 async fn restore_recent_project_v1(
     store: State<'_, ProjectStore>,
+    highlight: State<'_, luma::highlight::Highlight>,
 ) -> Result<FileCommandResultV1<RecentProjectValue>, ProjectErrorV1> {
+    let _ = highlight.disable();
     let store = store.inner().clone();
     Ok(
         match tauri::async_runtime::spawn_blocking(move || store.restore_recent()).await {
@@ -469,6 +616,7 @@ fn main() {
                 .unwrap_or_default().with_scenes(scenes.clone());
             let web_store = project_store.clone();
             app.manage(project_store);
+            app.manage(luma::highlight::Highlight::new(app.path().app_local_data_dir().ok().map(|p|p.join("highlight-pin.json")), app.state::<Arc<Monitor>>().inner().clone()));
             let pdf_state = plot.clone();
             let host=WebHost::start(move |name|assets.get(name.to_owned()).map(|asset|(asset.mime_type,asset.bytes)),move |value|{
                 if matches!(value, MonitorRoute::Levels) {
@@ -492,11 +640,13 @@ fn main() {
         })
         .on_window_event(|window,event|{
             if matches!(event,tauri::WindowEvent::Destroyed){
+                let _=window.state::<luma::highlight::Highlight>().disable();
                 let _=window.state::<Scenes>().run(Action::Disarm,true);
             }
         })
         .on_page_load(|webview, payload| {
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                let _=webview.state::<luma::highlight::Highlight>().disable();
                 let _=webview.state::<Scenes>().run(Action::Disarm,true);
                 webview.state::<Arc<Monitor>>().stop();
             }
@@ -507,6 +657,12 @@ fn main() {
         web_info_v1,
         web_sign_in_link_v1,
         scene_v1,
+        highlight_status_v1,
+        highlight_set_pin_v1,
+        highlight_verify_pin_v1,
+        highlight_arm_v1,
+        highlight_selection_v1,
+        highlight_disable_v1,
         publish_plot_v1,
         import_pdf_v1,
         open_project_v1,
@@ -531,6 +687,12 @@ fn main() {
         web_info_v1,
         web_sign_in_link_v1,
         scene_v1,
+        highlight_status_v1,
+        highlight_set_pin_v1,
+        highlight_verify_pin_v1,
+        highlight_arm_v1,
+        highlight_selection_v1,
+        highlight_disable_v1,
         publish_plot_v1,
         import_pdf_v1,
         open_project_v1,

@@ -339,3 +339,37 @@
 .plot-direction { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 1px #000); }
 .plot-direction line { stroke: #fff; stroke-width: 7; stroke-linecap: round; }
 .plot-direction circle { fill: #ffcd78; stroke: #151a21; stroke-width: 5; }
+
+.plot-selection-bounds {
+  position: absolute;
+  z-index: 6;
+  box-sizing: border-box;
+  border-style: dashed;
+  border-color: #51cfff;
+  pointer-events: none;
+}
+.plot-selection-bounds .plot-resize-handle {
+  position: absolute;
+  pointer-events: auto;
+  width: 13px;
+  height: 13px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid #10202e;
+  border-radius: 2px;
+  background: #73d7ff;
+  touch-action: none;
+}
+.plot-selection-bounds .plot-resize-handle:hover,
+.plot-selection-bounds .plot-resize-handle:focus-visible { background: #fff; }
+.resize-nw { left: 0; top: 0; cursor: nwse-resize; }
+.resize-n { left: 50%; top: 0; cursor: ns-resize; }
+.resize-ne { left: 100%; top: 0; cursor: nesw-resize; }
+.resize-e { left: 100%; top: 50%; cursor: ew-resize; }
+.resize-se { left: 100%; top: 100%; cursor: nwse-resize; }
+.resize-s { left: 50%; top: 100%; cursor: ns-resize; }
+.resize-sw { left: 0; top: 100%; cursor: nesw-resize; }
+.resize-w { left: 0; top: 50%; cursor: ew-resize; }
+.plot-plane { transform-origin: top left; }
+.grid-plan-heading { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: .35rem; }

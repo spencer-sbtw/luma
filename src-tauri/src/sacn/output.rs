@@ -61,6 +61,13 @@ impl Output {
         })
     }
 
+    pub fn cid_hex(&self) -> String {
+        self.cid
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<Vec<_>>()
+            .concat()
+    }
     pub fn send(&mut self, universe: u16, slots: &[u8], terminated: bool) -> io::Result<()> {
         let sequence = self.sequences.get(&universe).copied().unwrap_or(0);
         let packet = encode(

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { maxUniverse } from "./fixtures";
 
 export const staleMs = 2500;
-export const maxUniverses = 16;
+export const maxUniverses = 512;
 export const frameSchema = z.strictObject({
   universe: z.int().min(1).max(maxUniverse),
   slots: z.array(z.int().min(0).max(255)).max(512),
@@ -26,7 +26,7 @@ export type SacnSource = z.infer<typeof sourceSchema>;
 const diagnosticCount = z.int().min(0).max(4294967295);
 export const receiveDiagnosticsSchema = z.strictObject({
   interface: z.ipv4(),
-  groups: z.array(z.int().min(1).max(maxUniverse)).max(528),
+  groups: z.array(z.int().min(1).max(maxUniverse)).max(maxUniverses + 512),
   total: diagnosticCount,
   loopback: diagnosticCount,
   accepted: diagnosticCount,

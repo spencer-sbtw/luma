@@ -9,4 +9,5 @@
 .patched-fixture-select strong { overflow-wrap: anywhere; }
 .patched-fixture-select span { color: var(--muted); font-size: .8rem; }
 .patched-fixture-list .patched-fixture-visibility { display: flex; align-items: center; gap: .25rem; padding-right: .25rem; }
-.patched-fixture-list :is(button,input):focus-visible { outline: 2px solid var(--accent); }
+.patched-fixture-list :is(button,input):focus-visible { outline: 2px solid var(--accent); }.patched-fixture-pages { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; font-size: .8rem; color: var(--muted); }
+.patched-fixture-pages button { padding: .25rem .4rem; font-size: .8rem; }

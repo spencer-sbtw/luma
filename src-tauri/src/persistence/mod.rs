@@ -184,6 +184,12 @@ pub struct FixtureV1 {
         skip_serializing_if = "Option::is_none"
     )]
     pub hidden_from_plot: Option<bool>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_non_null_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub marker_size: Option<u8>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -229,6 +235,12 @@ pub struct DeviceV1 {
         skip_serializing_if = "Option::is_none"
     )]
     pub offline_ip: Option<std::net::Ipv4Addr>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_non_null_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub marker_size: Option<u8>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -488,6 +500,10 @@ impl ProjectStore {
         Ok(())
     }
 
+    pub fn validate_live_project(&self, project: &ProjectV1) -> Result<(), ProjectErrorV1> {
+        let session = self.lock()?;
+        validate_project(project, &session.assets, None).map_err(project_invalid)
+    }
     pub fn current_path(&self) -> Result<Option<PathBuf>, ProjectErrorV1> {
         Ok(self.lock()?.current_path.clone())
     }

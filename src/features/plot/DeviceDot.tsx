@@ -1,4 +1,4 @@
-﻿export type PlotDevice = { id: string; name: string; x: number; y: number; detail?: string };
+export type PlotDevice = { id: string; name: string; x: number; y: number; detail?: string; markerSize?: number };
 
 export function DeviceDot({ name, detail }: Pick<PlotDevice, "name" | "detail">) {
   return <>

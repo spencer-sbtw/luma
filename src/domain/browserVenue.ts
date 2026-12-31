@@ -13,7 +13,7 @@ export const browserVenueSchema = z.object({
     pixels: fixturePixelsSchema.optional(),
     ...fixtureVisualFields,
   })).max(maxFixtures),
-  devices: z.array(entity.extend({ detail: z.string().max(1024).nullable() })).max(512),
+  devices: z.array(entity.extend({ detail: z.string().max(1024).nullable(), markerSize: z.int().min(4).max(48).optional() })).max(512),
   page: planPageV1Schema.nullable(),
   placements: z.array(placementV1Schema).max(768),
 });
@@ -23,12 +23,13 @@ export const venueSnapshotSchema = z.object({ revision, layout: browserVenueSche
 export const venueLevelsSchema = z.object({ revision, frames: framesSchema });
 
 export function browserFixtures(layout: BrowserVenue) {
-  const fixtures: Fixture[] = layout.markers.map(({ id, name, x, y, universe, address, panInvert, tiltInvert, rotationDeg, hiddenFromPlot }) => ({
+  const fixtures: Fixture[] = layout.markers.map(({ id, name, x, y, universe, address, panInvert, tiltInvert, rotationDeg, hiddenFromPlot, markerSize }) => ({
     id, name, x, y, universe, address, profileId: id, modeId: id,
     ...(panInvert === undefined ? {} : { panInvert }),
     ...(tiltInvert === undefined ? {} : { tiltInvert }),
     ...(rotationDeg === undefined ? {} : { rotationDeg }),
     ...(hiddenFromPlot === undefined ? {} : { hiddenFromPlot }),
+    ...(markerSize === undefined ? {} : { markerSize }),
   }));
   const library: Profile[] = layout.markers.flatMap(({ id, name, footprint, channels, pixels }) =>
     footprint === null ? [] : [{ id, name, modes: [{ id, name, footprint, channels, ...(pixels?.length ? { pixels } : {}) }] }]);

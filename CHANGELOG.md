@@ -2,11 +2,14 @@
 
 ## Unreleased
 
+- Fix browser plot updates for richer fixture markers, raise the receive-only monitoring limit to 512 universes, and reduce repeated rendering and large-list overhead with cached projections and paged fixture lists.
+- Add pointer-anchored zoom up to 2000% on both grid and PDF plots, group stretch handles, and scroll-wheel sizing over selected fixtures or nodes. Individual marker sizes are saved in the show; layout lock prevents geometry changes without preventing navigation or selection.
+- Centralize receive mode/interface, explicit output interface, destination and priority in Network settings. Network settings never arm output. Protect layout unlocking, node configuration and desktop fixture highlight with a user-configured local PIN.
+- Add explicit, PIN-armed highlight of mapped intensity and RGB/white slots, retaining other slots from a fresh, unambiguous full-universe baseline. Highlight expires after two minutes without selection changes; scenes and highlight cannot operate simultaneously. Bench-test only until physical output is verified.
+
 - Automatically match MA2 patch-only fixture type labels against imported and saved fixture modes, including normalized spacing/case and verified whole-fixture footprints. Keep ambiguous or conflicting matches reviewable and allow manual overrides.
 
 - Visualise explicitly mapped fixture cells and movement from received sACN data; save per-fixture pan/tilt inversion, symbol rotation and floorplan visibility with the show. Add a searchable list of patched fixtures and raise PDF zoom to 2000%. No output controls or live configuration changes.
-
-- Add separate fixture and node marker-size sliders for grid and PDF plots, including compact markers and labels on selection or hover. Sizes are local view preferences; patch, plan coordinates, and zoom remain unchanged.
 
 - Keep valid MA2 modes with no visual attributes or gaps in physical offsets as patchable fixture profiles; expand explicit one-based multi-instance patch offsets into verified whole-fixture footprints; omit virtual attributes from footprint calculation and distinguish unsupported visualisation from an unlit fixture. Collapse detailed bulk-import reports by default; ambiguous physical breaks and unknown footprints still require review.
 

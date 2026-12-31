@@ -3,6 +3,7 @@ pub const MAX_FIXTURES: usize = 512;
 
 mod application;
 mod domain;
+pub mod highlight;
 pub mod importers;
 pub mod ipc;
 pub mod monitor;

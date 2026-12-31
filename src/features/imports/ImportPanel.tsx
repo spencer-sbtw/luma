@@ -9,7 +9,7 @@ type Props = {
   choose: () => Promise<Preview | null>;
   onInventoryChange?: (nodes: OfflineNode[]) => void;
   projectInventory?: OfflineNode[];
-  commit?: (nodes: OfflineNode[]) => string | undefined;
+  commit?: (nodes: OfflineNode[]) => string | undefined | Promise<string | undefined>;
 };
 
 export function ImportPanel({ choose, onInventoryChange, projectInventory, commit }: Props) {
@@ -18,6 +18,30 @@ export function ImportPanel({ choose, onInventoryChange, projectInventory, commi
   const [previous, setPrevious] = useState<OfflineNode[] | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [busy, setBusy] = useState(false);
+  const [committing, setCommitting] = useState(false);
+  const pending = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+
+  function commitInventory(next: OfflineNode[], success: () => void) {
+    if (pending.current) return;
+    const finish = (problem?: string) => {
+      if (!mounted.current) return;
+      if (problem) setError(problem);
+      else success();
+    };
+    try {
+      const result = commit?.(next);
+      if (result instanceof Promise) {
+        pending.current = true;
+        setCommitting(true);
+        void result.then(finish, () => finish("Node change cancelled or unavailable.")).finally(() => {
+          pending.current = false;
+          if (mounted.current) setCommitting(false);
+        });
+      } else finish(result);
+    } catch { finish("Node change unavailable. The inventory was kept."); }
+  }
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const firstAdded = useRef<HTMLLIElement>(null);
@@ -49,14 +73,14 @@ export function ImportPanel({ choose, onInventoryChange, projectInventory, commi
       setError(cause instanceof NodeImportError ? cause.message : "No nodes added. Retry the selection or reopen the file.");
       return;
     }
-    const problem = commit?.(updated);
-    if (problem) { setError(problem); return; }
-    setPrevious(inventory);
-    setInventory(updated);
-    setPreview(null);
-    setMessage(`Added ${selected.size} to the offline inventory. ${updated.length} total in this import list.`);
-    setError("");
-    onInventoryChange?.(updated);
+    commitInventory(updated, () => {
+      setPrevious(inventory);
+      setInventory(updated);
+      setPreview(null);
+      setMessage(`Added ${selected.size} to the offline inventory. ${updated.length} total in this import list.`);
+      setError("");
+      onInventoryChange?.(updated);
+    });
   }
 
   return (
@@ -65,19 +89,20 @@ export function ImportPanel({ choose, onInventoryChange, projectInventory, commi
       <p>Import a UTF-8 dmXLAN XML 4.0 .dxl file up to 2 MiB. Node settings are added to the project. Save the project to keep reviewed node settings, addresses and positions. Raw source details are only shown in the import review.
         No settings are sent to hardware.</p>
       {preview ? (
-        <Review preview={preview} inventory={inventory} add={add}
+        <Review preview={preview} inventory={inventory} add={add} pending={committing}
           cancel={() => { setPreview(null); setError(""); setMessage("Preview cancelled."); }} />
       ) : (
         <div className="import-actions">
-          <button type="button" disabled={busy} onClick={open}>Choose dmXLAN file</button>
-          {previous && <button type="button" className="secondary" disabled={busy} onClick={() => {
+          <button type="button" disabled={busy || committing} onClick={open}>Choose dmXLAN file</button>
+          {previous && <button type="button" className="secondary" disabled={busy || committing} onClick={() => {
             const restored = inventory.filter(n => previous.some(item => item.id === n.id));
-            commit?.(restored);
-            setInventory(restored);
-            onInventoryChange?.(restored);
-            setPrevious(null);
-            setError("");
-            setMessage("Last import undone.");
+            commitInventory(restored, () => {
+              setInventory(restored);
+              onInventoryChange?.(restored);
+              setPrevious(null);
+              setError("");
+              setMessage("Last import undone.");
+            });
           }}>Undo last import</button>}
         </div>
       )}
@@ -102,10 +127,10 @@ type ReviewProps = {
   preview: Preview;
   inventory: OfflineNode[];
   add: (selected: ReadonlySet<number>) => void;
-  cancel: () => void;
+  cancel: () => void; pending: boolean;
 };
 
-function Review({ preview, inventory, add, cancel }: ReviewProps) {
+function Review({ preview, inventory, add, cancel, pending }: ReviewProps) {
   const [selected, setSelected] = useState(new Set<number>());
   const blocked = useMemo(() => conflicts(preview.nodes, inventory), [preview, inventory]);
   const eligible = blocked.flatMap((errors, index) => errors.length ? [] : [index]);
@@ -120,7 +145,7 @@ function Review({ preview, inventory, add, cancel }: ReviewProps) {
         <>
           <p>{preview.nodes.length} found · {blocked.length - eligible.length} blocked.
             {" "}Select nodes to add. Existing nodes stay unchanged. Unsupported port settings are shown as raw values.</p>
-          <button type="button" className="secondary" disabled={!eligible.length}
+          <button type="button" className="secondary" disabled={pending || !eligible.length}
             onClick={() => setSelected(new Set(allSelected ? [] : eligible))}>
             {allSelected ? "Clear selection" : "Select all eligible"}
           </button>
@@ -130,7 +155,7 @@ function Review({ preview, inventory, add, cancel }: ReviewProps) {
               return (
                 <li key={index}>
                   <label>
-                    <input type="checkbox" disabled={!!errors.length} checked={selected.has(index)}
+                    <input type="checkbox" disabled={pending || !!errors.length} checked={selected.has(index)}
                       onChange={event => {
                         const next = new Set(selected);
                         if (event.target.checked) next.add(index);
@@ -151,10 +176,10 @@ function Review({ preview, inventory, add, cancel }: ReviewProps) {
       {!selected.size && eligible.length > 0 && <p>Select a checkbox or choose “Select all eligible” to enable Add.</p>}
       {preview.nodes.length > 0 && !eligible.length && <p>All rows have conflicts. Check the names, addresses and port numbers above.</p>}
       <div className="import-actions">
-        <button type="button" disabled={!selected.size || overLimit} onClick={() => add(selected)}>
+        <button type="button" disabled={pending || !selected.size || overLimit} onClick={() => add(selected)}>
           Add selected ({selected.size})
         </button>
-        <button type="button" className="secondary" onClick={cancel}>Cancel preview</button>
+        <button type="button" className="secondary" disabled={pending} onClick={cancel}>Cancel preview</button>
       </div>
     </div>
   );

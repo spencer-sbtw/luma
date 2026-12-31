@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { expect, it } from "vitest";
 import schema from "../../contracts/frame-v1.schema.json";
-import { frameSchema, framesSchema } from "./frames";
+import { frameSchema, framesSchema, maxUniverses } from "./frames";
 
 it("validates the Rust frame contract with a bounded snapshot", () => {
   const actual = z.toJSONSchema(frameSchema);
@@ -13,5 +13,6 @@ it("validates the Rust frame contract with a bounded snapshot", () => {
     { ageMs: -1 }, { universe: 0 }, { universe: 64000 }]) {
     expect(() => frameSchema.parse({ ...frame, ...invalid })).toThrow();
   }
-  expect(() => framesSchema.parse(Array(17).fill(frame))).toThrow();
+  expect(framesSchema.parse(Array(maxUniverses).fill(frame))).toHaveLength(maxUniverses);
+  expect(() => framesSchema.parse(Array(maxUniverses + 1).fill(frame))).toThrow();
 });

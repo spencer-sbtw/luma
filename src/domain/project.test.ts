@@ -106,3 +106,13 @@ it("round-trips optional fixture visual data and rejects out-of-range pixel slot
   expect(projectV1Schema.safeParse({ ...project, fixtureTypes: [{ ...project.fixtureTypes[0], modes: [{ ...mode, pixels: [{ red: 8 }] }] }] }).success).toBe(false);
   expect(projectV1Schema.safeParse({ ...project, fixtureTypes: [{ ...project.fixtureTypes[0], modes: [{ ...mode, pixels: [{ pan: 1 }] }] }] }).success).toBe(false);
 });
+
+it("preserves independent bounded fixture and node marker sizes", () => {
+  const mode = { id: "dim", name: "Dimmer", footprint: 1, channels: { intensity: 1 } };
+  const fixture = { id: id("02"), name: "Fixture", typeId: "Dimmer", modeId: "dim", patchBreaks: [], markerSize: 4 };
+  const node = { id: id("03"), name: "Node", ports: [], markerSize: 48 };
+  const project = { ...emptyProject, fixtureTypes: [{ id: "Dimmer", name: "Dimmer", modes: [mode] }], fixtures: [fixture], devices: [node] };
+  expect(projectV1Schema.parse(project)).toEqual(project);
+  expect(projectV1Schema.safeParse({ ...project, fixtures: [{ ...fixture, markerSize: 3 }] }).success).toBe(false);
+  expect(projectV1Schema.safeParse({ ...project, devices: [{ ...node, markerSize: 49 }] }).success).toBe(false);
+});

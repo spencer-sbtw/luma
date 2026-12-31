@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { SceneConsole } from "./SceneConsole";
+import { defaultNetwork } from "../settings/network";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -26,16 +27,12 @@ it("keeps a hidden desktop console's failed status out of the accessible workspa
 it.each([false, true])("keeps arming confirmation and records with unicast-only=%s", async unicastOnly => {
   vi.mocked(invoke).mockImplementation(async cmd => cmd === "web_info_v1" ? { url: "example", token: "secret" } : snapshot);
   const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-  render(<SceneConsole />);
-  fireEvent.click(await screen.findByText("Configure live output"));
-  expect(screen.getByLabelText("Destination")).toHaveProperty("value", "multicast");
-  fireEvent.change(screen.getByLabelText("Output interface (local IPv4)"), { target: { value: "127.0.0.1" } });
-  fireEvent.click(screen.getByText("Arm output"));
+  render(<SceneConsole network={{ ...defaultNetwork, multicast: !unicastOnly, outputInterface: "127.0.0.1" }} />);
+  fireEvent.click(await screen.findByText("Arm output"));
   expect(confirm).toHaveBeenCalledExactlyOnceWith("Arm live sACN to multicast via 127.0.0.1 at priority 100? Only the desktop can start output.");
   expect(invoke).not.toHaveBeenCalledWith("scene_v1", { action: expect.objectContaining({ op: "arm" }) });
   expect(screen.queryByText("secret")).toBeNull();
   fireEvent.change(screen.getByLabelText("Scene name"), { target: { value: "Intro" } });
-  if (unicastOnly) fireEvent.click(screen.getByLabelText("Unicast only"));
   fireEvent.click(screen.getByText("Record"));
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("scene_v1", { action: {
     op: "record", name: "Intro", first: 1, count: 300, seconds: 10, multicast: !unicastOnly,
@@ -63,14 +60,11 @@ it("confirms desktop playback at the selected offset and does not send web reque
 it("requires a local output IP and sends it only after explicit arming confirmation", async () => {
   vi.mocked(invoke).mockImplementation(async cmd => cmd === "web_info_v1" ? { url: "example", token: "secret" } : snapshot);
   const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
-  render(<SceneConsole />);
-  fireEvent.click(await screen.findByText("Configure live output"));
-  const input = screen.getByLabelText("Output interface (local IPv4)");
-  fireEvent.change(input, { target: { value: "0.0.0.0" } });
-  fireEvent.click(screen.getByText("Arm output"));
+  const { rerender } = render(<SceneConsole network={{ ...defaultNetwork, outputInterface: "0.0.0.0" }} />);
+  fireEvent.click(await screen.findByText("Arm output"));
   expect((await screen.findByRole("alert")).textContent).toMatch(/local IPv4 address/);
   expect(confirm).not.toHaveBeenCalled();
-  fireEvent.change(input, { target: { value: "127.0.0.1" } });
+  rerender(<SceneConsole network={{ ...defaultNetwork, outputInterface: "127.0.0.1" }} />);
   fireEvent.click(screen.getByText("Arm output"));
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("scene_v1", {
     action: { op: "arm", destination: "multicast", priority: 100, outputInterface: "127.0.0.1" },

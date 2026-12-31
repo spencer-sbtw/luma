@@ -85,10 +85,11 @@ fn rejects_unsafe_bind_parameters_before_io() {
     ] {
         assert!(validate(ip, &[1]).is_err());
     }
-    for universes in [&[0][..], &[64000], &[1, 1], &(1..=17).collect::<Vec<_>>()] {
+    for universes in [&[0][..], &[64000], &[1, 1], &(1..=513).collect::<Vec<_>>()] {
         assert!(validate("192.0.2.1", universes).is_err());
     }
     assert!(validate("192.0.2.1", &[1, 63999]).is_ok());
+    assert!(validate("192.0.2.1", &(1..=512).collect::<Vec<_>>()).is_ok());
 }
 
 #[test]

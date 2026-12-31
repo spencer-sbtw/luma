@@ -40,10 +40,12 @@ struct Sampler {
     diagnostics: ReceiveDiagnostics,
 }
 
+pub const MAX_PREVIEW_UNIVERSES: usize = 512;
+
 fn validate(address: &str, universes: &[u16]) -> io::Result<Ipv4Addr> {
     let ip = address.parse::<Ipv4Addr>().map_err(io::Error::other)?;
     if (!ip.is_unspecified() && !(1..=223).contains(&ip.octets()[0]))
-        || universes.len() > 16
+        || universes.len() > MAX_PREVIEW_UNIVERSES
         || universes
             .iter()
             .enumerate()
