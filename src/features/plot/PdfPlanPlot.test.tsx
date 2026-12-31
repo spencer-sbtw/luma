@@ -224,3 +224,31 @@ it("right-drag selects, stationary right-click opens the menu, and left-drag pan
   expect(plane.style.transform).toContain("translate3d(30px, 50px, 0)");
   expect(changed).not.toHaveBeenCalled();
 });
+
+it("preserves PDF selection through a round-trip pan and clears all on a stationary blank click", async () => {
+  const node = { ...placement, target: { kind: "device" as const, id: "rack" }, x: .75 };
+  const onSelect = vi.fn(), onSelectionChange = vi.fn();
+  const { container } = render(<PdfPlanPlot page={pageOne} placements={[placement, node]}
+    labels={[{ target: placement.target, label: "Wash" }, { target: node.target, label: "Rack" }]}
+    assets={{ readPdf: async () => new Uint8Array([37, 80, 68, 70]) }}
+    onPlacementsChanged={vi.fn()} onSelect={onSelect} onSelectionChange={onSelectionChange} />);
+  const wash = await screen.findByRole("button", { name: "Wash" });
+  const rack = screen.getByRole("button", { name: "Rack" });
+  const field = container.querySelector<HTMLDivElement>(".pdf-plan-field")!;
+  field.setPointerCapture = vi.fn();
+  fireEvent.click(wash);
+  fireEvent.click(rack, { shiftKey: true });
+  expect(screen.getByText("Arrange 2 selected")).toBeTruthy();
+  fireEvent.pointerDown(field, { pointerId: 1, button: 0, isPrimary: true, clientX: 20, clientY: 20 });
+  fireEvent.pointerMove(field, { pointerId: 1, clientX: 40, clientY: 20 });
+  fireEvent.pointerMove(field, { pointerId: 1, clientX: 20, clientY: 20 });
+  fireEvent.pointerUp(field, { pointerId: 1, button: 0, clientX: 20, clientY: 20 });
+  expect(screen.getByText("Arrange 2 selected")).toBeTruthy();
+  fireEvent.pointerDown(field, { pointerId: 2, button: 0, isPrimary: true, clientX: 20, clientY: 20 });
+  fireEvent.pointerUp(field, { pointerId: 2, button: 0, clientX: 20, clientY: 20 });
+  expect(onSelect).toHaveBeenLastCalledWith(null);
+  expect(onSelectionChange).toHaveBeenLastCalledWith([]);
+  expect(wash.getAttribute("aria-pressed")).toBe("false");
+  expect(rack.getAttribute("aria-pressed")).toBe("false");
+  expect(screen.queryByText("Arrange 2 selected")).toBeNull();
+});

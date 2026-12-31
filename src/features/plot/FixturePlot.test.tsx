@@ -245,3 +245,52 @@ it("renders mapped pixel cells and approximate movement, rotating the symbol and
   expect([...container.querySelectorAll<HTMLElement>(".plot-pixel")].map(pixel => pixel.style.background)).toEqual(["rgb(255, 0, 0)", "rgb(0, 255, 0)"]);
   expect(mark.querySelector(".plot-direction circle")?.getAttribute("cx")).toBe("100");
 });
+
+it("clears single and mixed selections on blank left-click without clearing on a pan or marker click", () => {
+  const { container } = render(<MixedPlan />);
+  const field = container.querySelector<HTMLDivElement>(".plot-field")!;
+  const plane = container.querySelector<HTMLDivElement>(".plot-plane")!;
+  const front = screen.getByRole("button", { name: /Front wash/ });
+  const back = screen.getByRole("button", { name: /Back,/ });
+  field.setPointerCapture = vi.fn();
+  front.setPointerCapture = vi.fn();
+  vi.spyOn(plane, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 500, 500));
+  function press(button: number, x: number, y: number) {
+    fireEvent.pointerDown(field, { pointerId: 4, isPrimary: true, button, clientX: x, clientY: y });
+  }
+  function release(button: number, x: number, y: number) {
+    fireEvent.pointerUp(field, { pointerId: 4, button, clientX: x, clientY: y });
+  }
+  fireEvent.click(front);
+  fireEvent.click(back, { shiftKey: true });
+  fireEvent.click(front, { detail: 1 });
+  expect(screen.getByText("Arrange 2 selected")).toBeTruthy();
+  press(0, 20, 20);
+  fireEvent.pointerMove(field, { pointerId: 4, clientX: 60, clientY: 40 });
+  fireEvent.pointerMove(field, { pointerId: 4, clientX: 20, clientY: 20 });
+  release(0, 20, 20);
+  expect(screen.getByText("Arrange 2 selected")).toBeTruthy();
+  press(1, 20, 20);
+  release(1, 20, 20);
+  expect(screen.getByText("Arrange 2 selected")).toBeTruthy();
+  press(0, 20, 20);
+  release(0, 21, 20);
+  expect(front.getAttribute("aria-pressed")).toBe("false");
+  expect(back.getAttribute("aria-pressed")).toBe("false");
+  expect(screen.queryByText("Arrange 2 selected")).toBeNull();
+  fireEvent.click(front);
+  press(0, 20, 20);
+  release(0, 20, 20);
+  expect(front.getAttribute("aria-pressed")).toBe("false");
+});
+
+it("deselects on blank click when the layout is locked and reports an empty selection", () => {
+  const onSelect = vi.fn(), onSelectionChange = vi.fn();
+  const { container } = render(<FixturePlot fixtures={[fixture]} frames={[]} selectedId={fixture.id}
+    layoutLocked onSelect={onSelect} onSelectionChange={onSelectionChange} onChange={vi.fn()} />);
+  const field = container.querySelector<HTMLDivElement>(".plot-field")!;
+  field.setPointerCapture = vi.fn();
+  fireEvent.pointerDown(field, { pointerId: 1, button: 0, isPrimary: true, clientX: 50, clientY: 20 });
+  fireEvent.pointerUp(field, { pointerId: 1, button: 0, clientX: 50, clientY: 20 });
+  expect(onSelect).toHaveBeenLastCalledWith(null);
+});

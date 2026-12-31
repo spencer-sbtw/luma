@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Clear the entire plot selection on a stationary left-click on empty grid or PDF space, retaining selection during panning and marker or resize-handle interaction.
+
 - Use eight circular selection handles on grid and PDF plots, left-drag to pan, right-drag to box-select, and stationary right-click to open the arrangement menu.
 
 - Fix browser plot updates for richer fixture markers, raise the receive-only monitoring limit to 512 universes, and reduce repeated rendering and large-list overhead with cached projections and paged fixture lists.

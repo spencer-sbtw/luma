@@ -23,7 +23,7 @@ type Size = { width: number; height: number };
 type LoadState = "loading" | "ready" | "error";
 type DragState = {
   pointerId: number;
-  targetId: string;
+  moved: boolean;
   clientX: number;
   clientY: number;
   x: number;
@@ -184,15 +184,16 @@ export function PdfPlanPlot({
     if (event.button !== 0 || !event.isPrimary || (placeKind && !layoutLocked)) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     dragRef.current = {
-      pointerId: event.pointerId, targetId: "", clientX: event.clientX, clientY: event.clientY,
+      pointerId: event.pointerId, moved: false, clientX: event.clientX, clientY: event.clientY,
       x: pan.x, y: pan.y,
     };
   }
 
   function updatePan(event: ReactPointerEvent<HTMLDivElement>) {
     const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId || drag.targetId) return;
-    setPan({ x: drag.x + event.clientX - drag.clientX, y: drag.y + event.clientY - drag.clientY });
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    drag.moved ||= Math.hypot(event.clientX - drag.clientX, event.clientY - drag.clientY) >= 3;
+    if (drag.moved) setPan({ x: drag.x + event.clientX - drag.clientX, y: drag.y + event.clientY - drag.clientY });
   }
 
   function placeAtPointer(event: ReactPointerEvent<HTMLDivElement>) {
@@ -216,7 +217,7 @@ export function PdfPlanPlot({
       <div className="pdf-plan-heading">
         <div>
           <h2>Venue plan <span>{pagePlacements.length}</span></h2>
-          <p>Left-drag to pan · Right-drag to select · Right-click to arrange</p>
+          <p>Click blank space to deselect · Left-drag to pan · Right-drag to select · Right-click to arrange</p>
         </div>
         <div className="pdf-plan-controls" aria-label="Plan controls">
           {pages && onPageChange && pageOrder.length > 1 && (
@@ -263,12 +264,14 @@ export function PdfPlanPlot({
         }}
         onPointerUp={event => {
           const start = dragRef.current;
-          if (start && Math.hypot(start.clientX - event.clientX, start.clientY - event.clientY) < 3) {
-            setLocalSelection(null);
-            onSelect?.(null);
-          }
+          if (start?.pointerId === event.pointerId) {
+            dragRef.current = null;
+            if (!start.moved && Math.hypot(start.clientX - event.clientX, start.clientY - event.clientY) < 3) selection.clear();
+          } else selection.field.onPointerUp?.(event);
+        }}
+        onPointerCancel={event => {
           dragRef.current = null;
-          selection.field.onPointerUp?.(event);
+          selection.field.onPointerCancel?.(event);
         }}
         onLostPointerCapture={event => {
           dragRef.current = null;

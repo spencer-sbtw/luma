@@ -205,6 +205,7 @@ export function usePlotSelection({ items, surface, active, select, commit, step,
 
   return {
     field, marker, position, selectedIds: [...ids],
+    clear() { dismiss(); choose([]); },
     bounding: !readOnly && !layoutLocked && displayed.length > 1 && (() => {
       const extent = selectionExtent(displayed);
       const handleLabels: Record<ResizeHandle, string> = {

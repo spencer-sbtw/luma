@@ -23,7 +23,7 @@ export function FixturePlot({ readOnly, layoutLocked, onResizeMarkers, fixtures,
   const plane = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
-  const panDrag = useRef<{ pointer: number; x: number; y: number; clientX: number; clientY: number } | null>(null);
+  const panDrag = useRef<{ pointer: number; x: number; y: number; clientX: number; clientY: number; button: number; moved: boolean } | null>(null);
 
   const markers = useFixtureMarkers(fixtures, frames, library);
   const items = [
@@ -76,18 +76,22 @@ export function FixturePlot({ readOnly, layoutLocked, onResizeMarkers, fixtures,
     if (event.isPrimary && (event.button === 0 || event.button === 1)) {
       event.preventDefault();
       event.currentTarget.setPointerCapture(event.pointerId);
-      panDrag.current = { pointer: event.pointerId, ...pan, clientX: event.clientX, clientY: event.clientY };
+      panDrag.current = { pointer: event.pointerId, ...pan, clientX: event.clientX, clientY: event.clientY, button: event.button, moved: false };
     } else selection.field.onPointerDown?.(event);
   }
   function pointerMove(event: PointerEvent<HTMLDivElement>) {
     const drag = panDrag.current;
     if (drag && drag.pointer === event.pointerId) {
-      setPan({ x: drag.x + event.clientX - drag.clientX, y: drag.y + event.clientY - drag.clientY });
+      drag.moved ||= Math.hypot(event.clientX - drag.clientX, event.clientY - drag.clientY) >= 3;
+      if (drag.moved) setPan({ x: drag.x + event.clientX - drag.clientX, y: drag.y + event.clientY - drag.clientY });
     } else selection.field.onPointerMove?.(event);
   }
   function finishPan(event: PointerEvent<HTMLDivElement>) {
-    if (panDrag.current?.pointer === event.pointerId) panDrag.current = null;
-    else selection.field.onPointerUp?.(event);
+    const drag = panDrag.current;
+    if (drag?.pointer === event.pointerId) {
+      panDrag.current = null;
+      if (drag.button === 0 && !drag.moved && Math.hypot(event.clientX - drag.clientX, event.clientY - drag.clientY) < 3) selection.clear();
+    } else selection.field.onPointerUp?.(event);
   }
 
   return (
@@ -102,7 +106,7 @@ export function FixturePlot({ readOnly, layoutLocked, onResizeMarkers, fixtures,
         </div>
       </div>
       {nodes.length > 0 && <NodeSummary nodes={nodes} />}
-      <p>{readOnly ? "Read-only fixture positions · Select a marker to inspect levels." : items.length ? "Scroll to zoom. Left-drag to pan; right-drag to box-select; right-click for menu. Shift-click adds selection."
+      <p>{readOnly ? "Read-only fixture positions · Select a marker to inspect levels." : items.length ? "Scroll to zoom. Click blank space to deselect; left-drag to pan; right-drag to box-select; right-click for menu. Shift-click adds selection."
         : "Add fixtures in the patch editor or choose File > Import to load a PDF plan."}</p>
       {!readOnly && items.length > 0 && <p>Save the project to keep grid positions.</p>}
 
