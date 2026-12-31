@@ -246,6 +246,37 @@ fn project_round_trip_preserves_completed_take_and_never_restores_output() {
     store.open(&export).unwrap();
     assert_eq!(scenes.inner.lock().unwrap().scenes[0].frames, expected);
 
+    {
+        let mut engine = scenes.inner.lock().unwrap();
+        engine.execute(arm(), true, Instant::now(), &net).unwrap();
+    }
+    store.new_show(false).unwrap();
+    let state = scenes.run(Action::Status, true).unwrap();
+    assert!(state["armed"].is_null());
+    assert_eq!(state["scenes"], json!([]));
+    assert_eq!(state["unsaved"], false);
+    assert!(store.current_path().unwrap().is_none());
+    store.open(&saved).unwrap();
+    {
+        let mut engine = scenes.inner.lock().unwrap();
+        engine
+            .execute(record(), true, Instant::now(), &net)
+            .unwrap();
+    }
+    assert!(store.new_show(true).is_err());
+    assert_eq!(store.current_path().unwrap(), Some(saved.clone()));
+    {
+        let mut engine = scenes.inner.lock().unwrap();
+        let start = engine.recording.as_ref().unwrap().start;
+        engine.tick(start, &net);
+        engine.finish(start + Duration::from_millis(70), &net);
+    }
+    assert!(store.new_show(false).is_err());
+    store.new_show(true).unwrap();
+    assert!(scenes.snapshot_library().unwrap().0.is_empty());
+    assert_eq!(store.open(&saved).unwrap(), project);
+    assert_eq!(scenes.inner.lock().unwrap().scenes[0].frames, expected);
+
     for path in [saved, export, corrupt, old] {
         std::fs::remove_file(path).unwrap();
     }

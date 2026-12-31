@@ -8,6 +8,7 @@ import {
   export_project_v1,
   import_pdf_v1,
   open_project_v1,
+  new_show_v1,
   read_project_pdf_v1,
   save_project_v1,
 } from "./ipc";
@@ -38,6 +39,15 @@ describe("ProjectCommandsV1 IPC", () => {
       ["open_project_v1"],
       ["import_pdf_v1"],
     ]);
+  });
+
+  it("requests a new show with explicit permission to discard unsaved scene changes", async () => {
+    invoke.mockResolvedValueOnce(null);
+    await expect(new_show_v1(false)).resolves.toBeUndefined();
+    expect(invoke).toHaveBeenCalledWith("new_show_v1", { allowDiscard: false });
+    const error = { code: "IO", message: "Stop scene playback first." };
+    invoke.mockRejectedValueOnce(error);
+    await expect(new_show_v1(true)).rejects.toEqual(error);
   });
 
   it("uses binary asset responses and save/export DTOs without sending paths", async () => {

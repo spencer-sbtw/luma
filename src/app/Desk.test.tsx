@@ -195,6 +195,7 @@ it("cancels a dirty project open and leaves the open command untouched", async (
   const saveProject = vi.fn(async () => ({ status: "cancelled" as const }));
   const exportProject = vi.fn(async () => ({ status: "cancelled" as const }));
   const projectCommands = {
+    new_show_v1: vi.fn(),
     open_project_v1: openProject,
     save_project_v1: saveProject,
     export_project_v1: exportProject,
@@ -255,6 +256,7 @@ it("warns before discarding unsaved scenes, then clears selection on project ope
     return { status: "ok" as const, value: { project: nextProject } };
   });
   const projectCommands = {
+    new_show_v1: vi.fn(),
     open_project_v1: openProject,
     save_project_v1: vi.fn(async () => {
       unsaved = false;
@@ -310,6 +312,7 @@ it("saves moved blank-grid fixtures and nodes, and restores their patch and posi
     return { status: "ok" as const, value: { fileName: "Grid.luma" } };
   });
   const projectCommands = {
+    new_show_v1: vi.fn(),
     open_project_v1: vi.fn(async () => ({ status: "ok" as const, value: { project: saved! } })),
     save_project_v1: saveProject,
     export_project_v1: vi.fn(),
@@ -352,6 +355,55 @@ it("saves moved blank-grid fixtures and nodes, and restores their patch and posi
   expect(parseFloat(screen.getByRole("button", { name: "Grid rack" }).style.left)).toBeCloseTo(nodeX);
 });
 
+it("starts a fresh show only after confirmation and saves without the previous patch or nodes", async () => {
+  const input = { start: vi.fn().mockResolvedValue(undefined), read: vi.fn().mockResolvedValue([]), stop: vi.fn().mockResolvedValue(undefined) };
+  const previous: ProjectV1 = {
+    schemaVersion: 1, id: "00000000-0000-4000-8000-000000000099", name: "Previous venue",
+    pdfAssets: [], pages: [], fixtureTypes: [], fixtures: [], devices: [], placements: [], associations: [],
+  };
+  const newShow = vi.fn().mockResolvedValue(undefined);
+  const saveProject = vi.fn(async () => ({ status: "ok" as const, value: { fileName: "New.luma" } }));
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  try {
+    render(<Desk input={input} title="Venue" recent={{ project: previous, fileName: "Old.luma" }} projectCommands={{
+      new_show_v1: newShow, open_project_v1: vi.fn(), save_project_v1: saveProject,
+      export_project_v1: vi.fn(), import_pdf_v1: vi.fn(), read_project_pdf_v1: vi.fn(),
+    }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Add fixture" }));
+    menu("Edit");
+    menu("New node");
+    menu("File");
+    menu("New Show");
+    expect(newShow).not.toHaveBeenCalled();
+    expect(screen.getByRole("heading", { name: "Previous venue" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Node 1" })).toBeTruthy();
+
+    confirm.mockReturnValue(true);
+    newShow.mockRejectedValueOnce({ message: "Stop scene playback first." });
+    menu("File");
+    menu("New Show");
+    await screen.findByText("Stop scene playback first.");
+    expect(screen.getByRole("heading", { name: "Previous venue" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Node 1" })).toBeTruthy();
+
+    menu("File");
+    menu("New Show");
+    await screen.findByRole("heading", { name: "Untitled show" });
+    expect(newShow).toHaveBeenLastCalledWith(true);
+    expect(screen.queryByRole("button", { name: "Node 1" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Fixture 1, universe/i })).toBeNull();
+    expect(screen.getByText("New project")).toBeTruthy();
+    menu("File");
+    menu("Save project…");
+    await screen.findByText("Saved project as New.luma.");
+    expect(saveProject).toHaveBeenCalledWith({ project: {
+      ...previous, id: expect.not.stringMatching(previous.id), name: "Untitled show",
+    } });
+  } finally {
+    confirm.mockRestore();
+  }
+});
+
 it("imports an MA2 fixture type without a patch, opens the editor and saves the profile", async () => {
   const input = { start: vi.fn().mockResolvedValue(undefined), read: vi.fn().mockResolvedValue([]), stop: vi.fn().mockResolvedValue(undefined) };
   const name = "Intimidator Wash Zoom 450 IRC";
@@ -366,6 +418,7 @@ it("imports an MA2 fixture type without a patch, opens the editor and saves the 
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   HTMLDialogElement.prototype.close = function () { this.open = false; };
   render(<Desk input={input} title="Venue" chooseShow={async () => show} projectCommands={{
+    new_show_v1: vi.fn(),
     open_project_v1: vi.fn(), save_project_v1: saveProject, export_project_v1: vi.fn(),
     import_pdf_v1: vi.fn(), read_project_pdf_v1: vi.fn(),
   }} />);

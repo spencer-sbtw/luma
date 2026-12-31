@@ -46,6 +46,7 @@ const savedProjectValueSchema = z.strictObject({ fileName: z.string().min(1) });
 export interface ProjectCommandsV1 {
   import_pdf_v1(): Promise<FileCommandResultV1<{ asset: PdfAssetV1; pages: PlanPageV1[] }>>;
   open_project_v1(): Promise<FileCommandResultV1<{ project: ProjectV1 }>>;
+  new_show_v1(allowDiscard: boolean): Promise<void>;
   read_project_pdf_v1(input: { assetId: Id }): Promise<Uint8Array>;
   save_project_v1(input: { project: ProjectV1 }): Promise<FileCommandResultV1<{ fileName: string }>>;
   export_project_v1(input: { project: ProjectV1 }): Promise<FileCommandResultV1<{ fileName: string }>>;
@@ -57,6 +58,16 @@ export async function import_pdf_v1(): Promise<FileCommandResultV1<{ asset: PdfA
 
 export async function open_project_v1(): Promise<FileCommandResultV1<{ project: ProjectV1 }>> {
   return parseCommandResult(await invoke<unknown>("open_project_v1"), value => openedProjectValueSchema.parse(value));
+}
+
+export async function new_show_v1(allowDiscard: boolean): Promise<void> {
+  try {
+    await invoke<void>("new_show_v1", { allowDiscard });
+  } catch (error) {
+    const parsed = projectErrorV1Schema.safeParse(error);
+    if (parsed.success) throw parsed.data;
+    throw error;
+  }
 }
 
 export async function restoreRecentProject(): Promise<FileCommandResultV1<RecentProject>> {
@@ -95,6 +106,7 @@ export async function export_project_v1(input: { project: ProjectV1 }): Promise<
 export const projectCommandsV1: ProjectCommandsV1 = {
   import_pdf_v1,
   open_project_v1,
+  new_show_v1,
   read_project_pdf_v1,
   save_project_v1,
   export_project_v1,

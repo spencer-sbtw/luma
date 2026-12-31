@@ -443,6 +443,21 @@ impl ProjectStore {
             })
     }
 
+    /// Start a separate, untitled show without touching the previous project file.
+    pub fn new_show(&self, allow_discard: bool) -> Result<(), ProjectErrorV1> {
+        let mut session = self.lock()?;
+        if let Some(scenes) = &self.scenes {
+            scenes
+                .replace_library_checked(SceneLibrary::default(), allow_discard)
+                .map_err(|message| error(ProjectErrorCodeV1::Io, message))?;
+        }
+        *session = Session::default();
+        if let Some(settings) = &self.recent_file {
+            recent::clear(settings);
+        }
+        Ok(())
+    }
+
     pub fn current_path(&self) -> Result<Option<PathBuf>, ProjectErrorV1> {
         Ok(self.lock()?.current_path.clone())
     }

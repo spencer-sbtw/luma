@@ -55,6 +55,11 @@ pub(super) fn read(record: &Path) -> Result<Option<PathBuf>, ProjectErrorV1> {
         .ok_or_else(unavailable)
 }
 
+/// Forget the last project, never the project archive itself.
+pub(super) fn clear(record: &Path) {
+    let _ = fs::remove_file(record);
+}
+
 pub(super) fn write(record: &Path, path: &Path) {
     if !can_restore(path) {
         return;

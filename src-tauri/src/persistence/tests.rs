@@ -67,6 +67,38 @@ fn restores_latest_local_project_but_ignores_export_and_bad_preferences() {
 }
 
 #[test]
+fn new_show_forgets_the_save_path_but_keeps_the_original_archive() {
+    let dir = temp_dir("new-show");
+    let record = dir.join("recent.json");
+    let primary = dir.join("Old.luma");
+    let fresh = dir.join("New.luma");
+    let store = ProjectStore::with_recent_file(record.clone());
+    let project = empty_project();
+    store.save_to(&primary, &project, true).unwrap();
+    let before = fs::read(&primary).unwrap();
+    let (asset, _) = store.import_pdf("test.pdf".into(), one_page_pdf()).unwrap();
+    assert!(store.read_pdf(&asset.id).is_ok());
+    store.new_show(false).unwrap();
+    assert!(store.read_pdf(&asset.id).is_err());
+    assert!(store.current_path().unwrap().is_none());
+    assert!(ProjectStore::with_recent_file(record.clone())
+        .restore_recent()
+        .unwrap()
+        .is_none());
+    let mut next = empty_project();
+    next.id = id(2);
+    next.name = "Untitled show".into();
+    store.save_to(&fresh, &next, true).unwrap();
+    assert_eq!(fs::read(&primary).unwrap(), before);
+    assert_eq!(store.open(&fresh).unwrap(), next);
+    assert_eq!(store.open(&primary).unwrap(), project);
+    for path in [primary, fresh, record] {
+        fs::remove_file(path).unwrap();
+    }
+    fs::remove_dir(dir).unwrap();
+}
+
+#[test]
 fn large_fixture_projects_round_trip_without_truncation() {
     let mut project = empty_project();
     project.fixture_types.push(FixtureTypeV1 {

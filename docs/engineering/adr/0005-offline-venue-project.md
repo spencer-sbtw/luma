@@ -171,6 +171,7 @@ interface ProjectCommandsV1 {
     pages: PlanPageV1[];
   }>>;
   open_project_v1(): Promise<FileCommandResultV1<{ project: ProjectV1 }>>;
+  new_show_v1(allowDiscard: boolean): Promise<void>;
   read_project_pdf_v1(input: { assetId: Id }): Promise<Uint8Array>; // binary IPC; rejection is ProjectErrorV1
   save_project_v1(input: { project: ProjectV1 }): Promise<FileCommandResultV1<{
     fileName: string;
@@ -181,7 +182,7 @@ interface ProjectCommandsV1 {
 }
 ```
 
-`import_pdf_v1` stages a selected local PDF in the active project asset store and returns its stable asset/page references; it does not change project state until the UI accepts those references. `open_project_v1` validates the complete bundle before returning it and changes the native asset store/current save location only on success. `read_project_pdf_v1` returns only a validated referenced asset's bytes from that local store using Tauri's binary IPC response (not a JSON number array); its IPC rejection is decoded as `ProjectErrorV1`. `save_project_v1` writes to the current project location, or opens Save As if there is none; success updates the current location. `export_project_v1` always chooses a destination and does not change the current save location or project state. Cancellation is a normal result and leaves state and files unchanged.
+`import_pdf_v1` stages a selected local PDF in the active project asset store and returns its stable asset/page references; it does not change project state until the UI accepts those references. `open_project_v1` validates the complete bundle before returning it and changes the native asset store/current save location only on success. `read_project_pdf_v1` returns only a validated referenced asset's bytes from that local store using Tauri's binary IPC response (not a JSON number array); its IPC rejection is decoded as `ProjectErrorV1`. `save_project_v1` writes to the current project location, or opens Save As if there is none; success updates the current location. `export_project_v1` always chooses a destination and does not change the current save location or project state. Cancellation is a normal result and leaves state and files unchanged. File > New Show clears the current native asset store, scene library and save location, and forgets the recent-project pointer without deleting the archive. It refuses active recording or playback and rejects unconfirmed unsaved scene changes; a successful reset always disarms output. The UI starts a distinct untitled project and the next save opens Save As.
 
 Validate the full project and all referenced staged assets before writing. Write a sibling temporary bundle, flush it, and replace the destination without truncating the last known-good file; preserve/recover the previous file if replacement fails. An error leaves active in-memory state, current location and prior destination unchanged. Opening an invalid or future-version file leaves the current project unchanged. Return structured validation issues for `PROJECT_INVALID`; use other codes for file/format/asset failures. Never expose raw paths or untrusted parser text in error messages.
 

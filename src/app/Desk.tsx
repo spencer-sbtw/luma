@@ -111,6 +111,7 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
   function showScenes() { setShowPatch(true); setSidebar("scenes"); }
   function togglePreview() { setShowPatch(true); setSidebar(previewOpen ? "patch" : "sacn"); }
   const dialog = useRef<HTMLDialogElement>(null);
+  const fileOperation = useRef(false);
   const [scenePhase, setScenePhase] = useState("idle");
   const [sceneUnsaved, setSceneUnsaved] = useState(false);
   const [sceneProjectGeneration, setSceneProjectGeneration] = useState(0);
@@ -279,8 +280,65 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
     return true;
   }
 
-  async function openProject() {
+  async function runFileAction(action: () => Promise<void>) {
+    if (fileOperation.current) {
+      setProjectError("Wait for the current file operation to finish.");
+      return;
+    }
+    fileOperation.current = true;
+    try {
+      await action();
+    } catch {
+      setProjectError("The desktop file operation could not be completed.");
+    } finally {
+      fileOperation.current = false;
+    }
+  }
+
+  function newShow() {
+    if (fileOperation.current) return;
+    const allowDiscard = Boolean(dirty || unresolved);
+    if (allowDiscard && !window.confirm("Discard unsaved changes and start a new show? Cancel to save your current show first.")) return;
+    void runFileAction(() => resetShow(allowDiscard));
+  }
+
+  async function resetShow(allowDiscard: boolean) {
+    setProjectError("");
+    setProjectMessage("");
+    try {
+      await projectCommands.new_show_v1(allowDiscard);
+    } catch (cause) {
+      const message = typeof cause === "object" && cause !== null && "message" in cause
+        ? String(cause.message) : "The new show could not be created.";
+      setProjectError(message);
+      return;
+    }
+    const fresh = emptyProject("Untitled show");
+    nodes.reset();
+    setSceneUnsaved(false);
+    setScenePhase("idle");
+    setSceneProjectGeneration(generation => generation + 1);
+    setProject(fresh);
+    fromProject(fresh);
+    setBaseline(JSON.stringify(fresh));
+    setSelectedPageId(null);
+    setFixtureDraftCount(0);
+    setHasSavedProject(false);
+    setSidebar("patch");
+    setShowPatch(true);
+    setPreviewUniverse(1);
+    setPanel("");
+    if (dialog.current?.open) dialog.current.close();
+    setProjectMessage("New show created. Save it as a new project. Live output remains disarmed.");
+  }
+
+  function openProject() {
+    if (fileOperation.current) return;
     if ((dirty || unresolved) && !window.confirm("Discard unsaved project changes and open another project?")) return;
+    void runFileAction(loadProject);
+  }
+
+  async function loadProject() {
     setProjectError("");
     setProjectMessage("");
     const result = await projectCommands.open_project_v1();
@@ -302,10 +360,15 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
     setProjectMessage("Project opened locally. Live output remains disarmed.");
   }
 
-  async function saveProject() {
+  function saveProject() {
+    if (fileOperation.current) return;
     setProjectError("");
     setProjectMessage("");
     if (!checkSaveReady()) return;
+    void runFileAction(writeProject);
+  }
+
+  async function writeProject() {
     const snapshot = project;
     const result = await projectCommands.save_project_v1({ project: snapshot });
     if (result.status === "cancelled") return;
@@ -456,9 +519,10 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
         <strong className="brand">Luma</strong>
         <MenuBar groups={[
           { label: "File", items: [
+            { label: "New Show", run: newShow },
             { label: "Open project…", run: openProject },
             { label: "Save project…", run: saveProject },
-            { label: "Export project copy…", run: exportProject },
+            { label: "Export project copy…", run: () => void runFileAction(exportProject) },
           ] },
           { label: "Edit", items: [
             { label: "New node", run: nodes.create },
@@ -476,7 +540,7 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
             { label: "Release notes", run: () => inspect("Release notes") },
           ] },
         ]} imports={[
-          { label: "PDF plan…", run: importPdf },
+          { label: "PDF plan…", run: () => void runFileAction(importPdf) },
           { label: "MA2 XML / MVR / GDTF…", run: () => inspect("Show import") },
           { label: "dmXLAN…", run: () => inspect("Offline nodes") },
         ]} />
@@ -515,7 +579,7 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
                 onPlaceTarget={hasUnplaced ? placeTarget : undefined}
               />
             ) : (
-              <FixturePlot devices={nodes.plotted} onMoveDevices={nodes.move} {...editor} onChange={changeFixtures} frames={monitor.frames} library={library} />
+              <FixturePlot key={sceneProjectGeneration} devices={nodes.plotted} onMoveDevices={nodes.move} {...editor} onChange={changeFixtures} frames={monitor.frames} library={library} />
             )}
           </div>
           <aside hidden={!showPatch} id="patch-editor" className="side-editor" aria-label="Fixture patch and scenes">
@@ -547,7 +611,7 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
             <button onClick={() => dialog.current?.close()}>Close</button>
           </div>
           <div hidden={panel !== "Show import"}>
-            {chooseShow && <ShowImportPanel choose={chooseShow} onImport={addShow} onOpenPatch={() => { dialog.current?.close(); editPatch(true); }} />}
+            {chooseShow && <ShowImportPanel key={sceneProjectGeneration} choose={chooseShow} onImport={addShow} onOpenPatch={() => { dialog.current?.close(); editPatch(true); }} />}
           </div>
           {panel === "Fixture library" && <OflPanel addProfile={addOflProfile} />}
           <div hidden={panel !== "Offline nodes"}>

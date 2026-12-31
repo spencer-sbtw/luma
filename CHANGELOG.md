@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add File > New Show to start a blank project, clearing the patch, custom profiles, nodes, plans and completed scenes without overwriting the previous showfile. Unsaved edits require confirmation; active recording or playback must be stopped first.
+
 - Persist grid fixture and node positions, fixture source identity and offline node addresses; prevent silent loss of unapplied edits. Clarify standalone MA2 fixture-type import and how to patch the imported profile.
 
 - Require an explicit local IPv4 output interface before arming Scenes; multicast no longer uses an implicit system route.

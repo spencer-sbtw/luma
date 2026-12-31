@@ -194,6 +194,11 @@ async fn open_project_v1(
     }
 }
 
+#[tauri::command(rename_all = "camelCase")]
+fn new_show_v1(store: State<'_, ProjectStore>, allow_discard: bool) -> Result<(), ProjectErrorV1> {
+    store.new_show(allow_discard)
+}
+
 #[derive(serde::Serialize)]
 struct OpenProjectValue {
     project: ProjectV1,
@@ -487,6 +492,7 @@ fn main() {
         publish_plot_v1,
         import_pdf_v1,
         open_project_v1,
+        new_show_v1,
         restore_recent_project_v1,
         read_project_pdf_v1,
         save_project_v1,
@@ -509,6 +515,7 @@ fn main() {
         publish_plot_v1,
         import_pdf_v1,
         open_project_v1,
+        new_show_v1,
         restore_recent_project_v1,
         read_project_pdf_v1,
         save_project_v1,

@@ -148,12 +148,23 @@ impl Scenes {
     }
 
     pub(crate) fn replace_library(&self, library: SceneLibrary) -> Result<(), &'static str> {
+        self.replace_library_checked(library, true)
+    }
+
+    pub(crate) fn replace_library_checked(
+        &self,
+        library: SceneLibrary,
+        allow_discard: bool,
+    ) -> Result<(), &'static str> {
         let mut engine = self
             .inner
             .lock()
             .map_err(|_| "Scene service unavailable.")?;
         if engine.recording.is_some() || engine.player.is_some() {
             return Err("Stop scene recording or playback before opening another project.");
+        }
+        if !allow_discard && engine.revision != engine.saved_revision {
+            return Err("There are unsaved scene changes. Save or confirm discarding them before starting a new show.");
         }
         engine.armed = None;
         engine.error = None;
