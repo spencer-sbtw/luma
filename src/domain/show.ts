@@ -29,6 +29,15 @@ export const showSchema = z.object({
   warnings: z.array(z.string().max(2048)).max(512),
 }).strict();
 
+export const profileBatchSchema = z.strictObject({
+  profiles: z.array(profileSchema).max(512),
+  files: z.array(z.strictObject({
+    name: z.string().max(512), accepted: z.number().int().min(0).max(512),
+    messages: z.array(z.string().max(2048)).max(20),
+  })).max(512),
+});
+export type ProfileBatch = z.infer<typeof profileBatchSchema>;
+
 export type Show = z.infer<typeof showSchema>;
 export type ShowFixture = Show["fixtures"][number];
 export type FixtureMapping = { profile: Profile; modeId: string };
@@ -67,7 +76,7 @@ export type ShowImportResult = {
   warnings: string[];
 };
 
-function importedProfileId(profile: Show["profiles"][number]) {
+export function importedProfileId(profile: Show["profiles"][number]) {
   const prefix = profile.key.startsWith("ma2:") ? `import:ma2:${profile.name}` : `import:gdtf:${profile.key}`;
   return prefix.slice(0, 512);
 }
@@ -81,7 +90,7 @@ export function importShow(
   const updatedLibrary = new Map(library.map(profile => [profile.id, profile] as const));
   const aliases = new Map<string, ImportedMode[]>();
   const warnings = [...show.warnings];
-  const addedProfileIds = new Set(show.profiles.map(importedProfileId));
+  const addedProfileIds = new Set<string>();
 
   for (const raw of show.profiles) {
     const profileId = importedProfileId(raw);
@@ -100,8 +109,16 @@ export function importShow(
     };
     const modes = [...(existing?.modes ?? [])];
     const index = modes.findIndex(candidate => candidate.id === mode.id);
-    if (index >= 0) modes[index] = mode;
-    else modes.push(mode);
+    if (index >= 0) {
+      const saved = modes[index]!;
+      if (saved.footprint !== mode.footprint || JSON.stringify(Object.entries(saved.channels).sort()) !== JSON.stringify(Object.entries(mode.channels).sort())) {
+        warnings.push(`Existing mode ${raw.name} / ${mode.name} differs; its saved definition was preserved.`);
+        continue;
+      }
+    } else {
+      modes.push(mode);
+      addedProfileIds.add(profileId);
+    }
     updatedLibrary.set(profileId, {
       id: profileId,
       name: raw.name,

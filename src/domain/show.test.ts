@@ -116,3 +116,13 @@ it("retains existing fixtures and skips reimports and known overlaps", () => {
   expect(repeated.fixtures).toEqual(imported.fixtures);
   expect(repeated.warnings.join(" ")).toContain("already imported");
 });
+
+it("does not overwrite conflicting saved fixture profiles", () => {
+  const original: Show = { profiles: [{ key: "ma2:Test Main", name: "Test", mode: "Main", footprint: 1, channels: {intensity:1} }], fixtures: [], warnings: [] };
+  const first = importShow(original, []);
+  const conflicting: Show = { ...original, profiles: [{ ...original.profiles[0]!, footprint: 12 }] };
+  const result = importShow(conflicting, [], first.profiles);
+  expect(result.profiles).toEqual(first.profiles);
+  expect(result.profileCount).toBe(0);
+  expect(result.warnings.join(" ")).toContain("saved definition was preserved");
+});

@@ -113,3 +113,36 @@ it("imports standalone MA2 profiles without implying a zero-fixture failure", as
   fireEvent.click(screen.getByRole("button", { name: "Open fixture patch" }));
   expect(onOpenPatch).toHaveBeenCalledOnce();
 });
+
+it("stages a bulk fixture definition batch into an existing patch without losing universe selections", async () => {
+  const patch: Show = {
+    profiles: [], warnings: [],
+    fixtures: [
+      { key: "a", name: "Fixture A", profile: "ma2:Test Dimmer Main", mode: "", typeNumber: 1, universe: 3, address: 1 },
+      { key: "b", name: "Fixture B", profile: "ma2:Test Wash Main", mode: "", typeNumber: 2, universe: 3, address: 10 }
+    ],
+  };
+  const batch = {
+    profiles: [
+      { key: "ma2:Test Dimmer Main", name: "Test Dimmer", mode: "Main", footprint: 1, channels: { intensity: 1 } },
+      { key: "ma2:Test Wash Main", name: "Test Wash", mode: "Main", footprint: 4, channels: { intensity: 1 } },
+    ],
+    files: [{ name: "a.xml", accepted: 1, messages: [] }, { name: "b.xml", accepted: 1, messages: [] },
+      { name: "bad.xml", accepted: 0, messages: ["Invalid or unsupported show file."] }],
+  };
+  const onImport = vi.fn(() => ({ profileCount: 2, fixtureCount: 2, warnings: [] }));
+  render(<ShowImportPanel choose={async () => patch} chooseProfiles={async () => batch} onImport={onImport} />);
+  fireEvent.click(screen.getByRole("button", { name: /Choose MA2 XML/ }));
+  await screen.findByText("Import preview");
+  fireEvent.change(screen.getByLabelText("sACN universe for source U3"), { target: { value: "12" } });
+  fireEvent.click(screen.getByRole("button", { name: "Choose fixture type files (bulk)" }));
+  await screen.findByText(/Added 2 fixture mode definition/);
+  expect(screen.getByText("bad.xml")).toBeTruthy();
+  expect(screen.getByText("Invalid or unsupported show file.")).toBeTruthy();
+  expect(screen.getByLabelText("sACN universe for source U3")).toHaveProperty("value", "12");
+  expect(onImport).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Select all mapped fixtures (2)" }));
+  fireEvent.click(screen.getByRole("button", { name: /Import fixture types and selected fixtures/ }));
+  expect(onImport).toHaveBeenCalledWith({ ...patch, profiles: batch.profiles,
+    fixtures: patch.fixtures.map(f => ({...f, universe: 12})) }, new Set([0,1]));
+});

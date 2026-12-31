@@ -14,7 +14,7 @@ pub struct Show {
     pub fixtures: Vec<Fixture>,
     pub warnings: Vec<String>,
 }
-#[derive(Default, Serialize, schemars::JsonSchema)]
+#[derive(Default, Serialize, schemars::JsonSchema, PartialEq, Eq)]
 pub struct Profile {
     pub key: String,
     pub name: String,
@@ -22,6 +22,109 @@ pub struct Profile {
     pub footprint: u16,
     pub channels: BTreeMap<String, u16>,
 }
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileBatch {
+    pub profiles: Vec<Profile>,
+    pub files: Vec<ProfileFileReport>,
+}
+
+#[derive(Serialize)]
+pub struct ProfileFileReport {
+    pub name: String,
+    pub accepted: usize,
+    pub messages: Vec<String>,
+}
+
+/// Read selected fixture definitions only. Reject patch files, inaccessible files
+/// and conflicting duplicate modes individually; do not discard the valid siblings.
+pub fn read_profile_batch(paths: &[std::path::PathBuf]) -> Result<ProfileBatch, &'static str> {
+    if paths.len() > 512 {
+        return Err("Select at most 512 fixture type files.");
+    }
+    let mut result = ProfileBatch {
+        profiles: Vec::new(),
+        files: Vec::new(),
+    };
+    let mut bytes_left = 256 * 1024 * 1024u64;
+    for path in paths {
+        let name: String = path
+            .file_name()
+            .map(|n| n.to_string_lossy().chars().take(255).collect())
+            .unwrap_or_else(|| "Fixture definition".into());
+        let mut report = ProfileFileReport {
+            name,
+            accepted: 0,
+            messages: Vec::new(),
+        };
+        let extension = path
+            .extension()
+            .and_then(|v| v.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let parsed = if !matches!(extension.as_str(), "xml" | "gdtf") {
+            Err("Choose MA2 fixture-type XML or GDTF files.")
+        } else if let Ok(meta) = path.symlink_metadata() {
+            if !meta.is_file() || meta.len() > bytes_left {
+                Err("File is unavailable or the batch size limit was exceeded.")
+            } else {
+                bytes_left -= meta.len();
+                read(path)
+            }
+        } else {
+            Err("File is unavailable.")
+        };
+        match parsed {
+            Ok(show) if show.fixtures.is_empty() && !show.profiles.is_empty() => {
+                report.messages.extend(show.warnings.into_iter().take(16));
+                for profile in show.profiles {
+                    if let Some(existing) = result
+                        .profiles
+                        .iter()
+                        .find(|other| other.key == profile.key && other.mode == profile.mode)
+                    {
+                        if existing == &profile {
+                            report
+                                .messages
+                                .push("Identical duplicate mode skipped.".into());
+                        } else {
+                            report.messages.push(
+                                "Conflicting duplicate mode skipped; first definition retained."
+                                    .into(),
+                            );
+                        }
+                        continue;
+                    }
+                    if result.profiles.len() >= 512 {
+                        report
+                            .messages
+                            .push("The 512-mode batch limit was reached.".into());
+                        break;
+                    }
+                    result.profiles.push(profile);
+                    report.accepted += 1;
+                }
+            }
+            Ok(show) if !show.fixtures.is_empty() => report
+                .messages
+                .push("Patch file, not a standalone fixture definition. Use show import.".into()),
+            Ok(show) => {
+                report
+                    .messages
+                    .push("No supported fixture mode found.".into());
+                report.messages.extend(show.warnings.into_iter().take(16));
+            }
+            Err(reason) => report.messages.push(reason.into()),
+        }
+        report.messages.sort();
+        report.messages.dedup();
+        report.messages.truncate(20);
+        result.files.push(report);
+    }
+    Ok(result)
+}
+
 #[derive(Default, Serialize, schemars::JsonSchema)]
 pub struct Fixture {
     pub key: String,
@@ -147,4 +250,60 @@ pub fn read(path: &Path) -> Result<Show, &'static str> {
     }
     validate(&out)?;
     Ok(out)
+}
+
+#[cfg(test)]
+mod batch_tests {
+    use super::*;
+    #[test]
+    fn keeps_good_fixture_files_and_reports_duplicate_patch_and_bad_files() {
+        let folder = std::env::temp_dir().join(format!(
+            "luma-bulk-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir(&folder).unwrap();
+        let fixture = |name: &str, attribute: &str| {
+            format!(
+                r#"<MA xmlns="http://schemas.malighting.de/grandma2/xml/MA" major_vers="3"><FixtureType name="{name}" mode="Main"><Modules><Module index="0"><ChannelType attribute="{attribute}" coarse="1"/></Module></Modules><Instances><Instance module_index="0"/></Instances></FixtureType></MA>"#
+            )
+        };
+        let samples = [
+            ("a.xml", fixture("Dimmer A", "DIM")),
+            ("b.xml", fixture("Dimmer B", "DIM")),
+            ("copy.xml", fixture("Dimmer A", "DIM")),
+            ("bad.xml", "broken".into()),
+            ("patch.xml", r#"<MA xmlns="http://schemas.malighting.de/grandma2/xml/MA" major_vers="3"><Layer><Fixture fixture_id="3"><SubFixture><Patch><Address>1</Address></Patch></SubFixture></Fixture></Layer></MA>"#.into()),
+        ];
+        let paths: Vec<_> = samples
+            .iter()
+            .map(|(name, data)| {
+                let path = folder.join(name);
+                std::fs::write(&path, data).unwrap();
+                path
+            })
+            .collect();
+        let batch = read_profile_batch(&paths).unwrap();
+        assert_eq!(batch.profiles.len(), 2);
+        assert_eq!(
+            batch
+                .files
+                .iter()
+                .map(|file| file.accepted)
+                .collect::<Vec<_>>(),
+            [1, 1, 0, 0, 0]
+        );
+        assert!(batch.files[2]
+            .messages
+            .iter()
+            .any(|message| message.contains("duplicate")));
+        assert!(batch.files[4]
+            .messages
+            .iter()
+            .any(|message| message.contains("Patch file")));
+        for path in paths {
+            std::fs::remove_file(path).unwrap();
+        }
+        std::fs::remove_dir(folder).unwrap();
+    }
 }

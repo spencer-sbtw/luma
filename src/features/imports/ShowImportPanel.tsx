@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { chosenMode, embeddedMode, fixtureTypeKey, type FixtureMapping, type FixtureMappings, type Show } from "../../domain/show";
+import { chosenMode, embeddedMode, fixtureTypeKey, importedProfileId, importShow, type FixtureMapping, type FixtureMappings, type ProfileBatch, type Show } from "../../domain/show";
 import { maxUniverse, profiles, type Profile } from "../../domain/fixtures";
 import { OflPanel } from "./OflPanel";
 import "./imports.css";
 
 type Props = {
   choose: () => Promise<Show | null>;
+  chooseProfiles?: () => Promise<ProfileBatch | null>;
   onOpenPatch?: () => void;
   library?: readonly Profile[];
   onImport: (show: Show, selectedFixtures: ReadonlySet<number>, mappings?: FixtureMappings) => {
@@ -42,7 +43,7 @@ function importError(cause: unknown) {
     : "Could not read that file. Choose a supported MA2 XML, MVR, or GDTF file under 64 MiB.";
 }
 
-export function ShowImportPanel({ choose, onImport, onOpenPatch, library = profiles }: Props) {
+export function ShowImportPanel({ choose, chooseProfiles, onImport, onOpenPatch, library = profiles }: Props) {
   const [preview, setPreview] = useState<Show | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [universeMap, setUniverseMap] = useState<Map<number, string>>(new Map());
@@ -52,6 +53,8 @@ export function ShowImportPanel({ choose, onImport, onOpenPatch, library = profi
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [importedProfileOnly, setImportedProfileOnly] = useState(false);
+  const [batchReport, setBatchReport] = useState<ProfileBatch["files"]>([]);
+  const [batchWarnings, setBatchWarnings] = useState<string[]>([]);
 
   async function open() {
     setBusy(true);
@@ -62,6 +65,8 @@ export function ShowImportPanel({ choose, onImport, onOpenPatch, library = profi
       const result = await choose();
       if (result) {
         setPreview(result);
+        setBatchReport([]);
+        setBatchWarnings([]);
         setSelected(new Set());
         setMappings(new Map());
         setBrowseGroup(null);
@@ -78,9 +83,58 @@ export function ShowImportPanel({ choose, onImport, onOpenPatch, library = profi
     }
   }
 
+  async function openProfiles() {
+    if (!chooseProfiles || busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    setImportedProfileOnly(false);
+    try {
+      const batch = await chooseProfiles();
+      if (!batch) { setMessage("File selection cancelled."); return; }
+      setBatchReport(batch.files);
+      const current = preview ?? { profiles: [], fixtures: [], warnings: [] };
+      const next = [...current.profiles];
+      const notices: string[] = [];
+      const staged = importShow({ ...current, fixtures: [] }, [], library).profiles;
+      const definitions = new Map(staged.map(profile => [profile.id, new Map(profile.modes.map(mode => [mode.id, mode]))]));
+      let totalModes = staged.reduce((count, profile) => count + profile.modes.length, 0);
+      for (const raw of batch.profiles) {
+        const id = importedProfileId(raw);
+        const modeId = raw.mode || "default";
+        const modes = definitions.get(id) ?? new Map();
+        const previous = modes.get(modeId);
+        const label = `${raw.name} / ${raw.mode || "Default"}`;
+        if (previous) {
+          const identical = previous.footprint === raw.footprint &&
+            JSON.stringify(Object.entries(previous.channels).sort()) === JSON.stringify(Object.entries(raw.channels).sort());
+          notices.push(`${label}: ${identical ? "already available" : "conflicts with an existing mode; original kept"}.`);
+          if (!identical || next.some(item => item.key === raw.key && (item.mode || "default") === modeId)) continue;
+        } else {
+          if (totalModes >= 512 || definitions.size >= 512 && !definitions.has(id)) {
+            notices.push(`${label}: project fixture-mode limit reached.`);
+            continue;
+          }
+          modes.set(modeId, { id: modeId, name: raw.mode || "Default", footprint: raw.footprint, channels: raw.channels });
+          definitions.set(id, modes);
+          totalModes++;
+        }
+        if (next.length >= 512) { notices.push("The 512-mode preview limit was reached."); break; }
+        next.push(raw);
+      }
+      setBatchWarnings(notices);
+      if (next.length > 0 || preview) {
+        setPreview({ ...current, profiles: next });
+        setMessage(`Added ${next.length - current.profiles.length} fixture mode definition(s) to the preview. Review before importing.`);
+      } else setMessage("No supported fixture modes were added. Review the file results below.");
+    } catch {
+      setError("Could not read the selected fixture type files. The current preview was kept.");
+    } finally { setBusy(false); }
+  }
+
   const groups = new Map<string, { fixture: Show["fixtures"][number]; count: number; span: number }>();
   for (const fixture of preview?.fixtures ?? []) {
-    if (!fixture.universe || !fixture.address || (fixture.patchSpan === undefined && preview && embeddedMode(preview, fixture))) continue;
+    if (!fixture.universe || !fixture.address || (!mappings.has(fixtureTypeKey(fixture)) && fixture.patchSpan === undefined && preview && embeddedMode(preview, fixture))) continue;
     const key = fixtureTypeKey(fixture);
     const previous = groups.get(key);
     groups.set(key, { fixture, count: (previous?.count ?? 0) + 1,
@@ -88,7 +142,10 @@ export function ShowImportPanel({ choose, onImport, onOpenPatch, library = profi
   }
 
   const choices = new Map<string, FixtureMapping>();
-  for (const profile of library) {
+  const availableLibrary = preview?.profiles.length
+    ? importShow({ profiles: preview.profiles, fixtures: [], warnings: [] }, [], library).profiles
+    : library;
+  for (const profile of availableLibrary) {
     for (const mode of profile.modes) choices.set(JSON.stringify([profile.id, mode.id]), { profile, modeId: mode.id });
   }
   // A catalogue mode selected for one type may be reused for another.
@@ -156,13 +213,25 @@ export function ShowImportPanel({ choose, onImport, onOpenPatch, library = profi
       <h2>Show file import</h2>
       <p>Preview and import grandMA2 XML patches, MVR 1.5/1.6, and GDTF 1.1/1.2 fixture types.
         Save the project to keep imported fixture profiles and applied patch. Import does not change the console or hardware.</p>
+      {batchReport.length > 0 && <details open>
+        <summary>Fixture file results ({batchReport.length} files)</summary>
+        <ul className="node-list">{batchReport.map((file, index) => <li key={index}>
+          <strong>{file.name}</strong> · {file.accepted} supported mode(s)
+          {file.messages.map((message, i) => <p className="warning" key={i}>{message}</p>)}
+        </li>)}</ul>
+        {batchWarnings.map((warning, index) => <p className="warning" key={index}>{warning}</p>)}
+      </details>}
       {!preview ? (
         <div className="import-actions">
           <button type="button" disabled={busy} onClick={open}>Choose MA2 XML, MVR, or GDTF</button>
+          {chooseProfiles && <button type="button" disabled={busy} onClick={openProfiles}>Choose fixture type files (bulk)</button>}
         </div>
       ) : (
         <div>
           <h3>Import preview</h3>
+          {chooseProfiles && <div className="import-actions">
+            <button type="button" disabled={busy} onClick={openProfiles}>Choose fixture type files (bulk)</button>
+          </div>}
           {preview.profiles.length > 0 && preview.fixtures.length === 0 && <p>This file contains fixture profiles, not patched instances. Import the profiles first, then choose a universe and address in Fixture patch.</p>}
           {preview.profiles.length === 0 && preview.fixtures.length > 0 && <p>This is a patch-only export, not a fixture profile file. Match its fixture types to library modes below; no channel layout is inferred.</p>}
           <p>{preview.profiles.length} fixture type mode(s) · {preview.fixtures.length} fixture(s)</p>
@@ -281,11 +350,13 @@ export function ShowImportPanel({ choose, onImport, onOpenPatch, library = profi
               <button type="button" className="secondary" disabled={!eligible.length}
                 onClick={() => setSelected(new Set(eligible))}>Select all mapped fixtures ({eligible.length})</button>
             )}
-            <button type="button" disabled={!preview.profiles.length && !selected.size} onClick={apply}>
+            <button type="button" disabled={busy || !preview.profiles.length && !selected.size} onClick={apply}>
               {preview.fixtures.length === 0 ? `Import fixture types (${preview.profiles.length})` : `Import fixture types and selected fixtures (${selected.size})`}
             </button>
-            <button type="button" className="secondary" onClick={() => {
+            <button type="button" className="secondary" disabled={busy} onClick={() => {
               setPreview(null);
+              setBatchReport([]);
+              setBatchWarnings([]);
               setMessage("Preview cancelled.");
             }}>Cancel preview</button>
           </div>

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Bulk import MA2 fixture-type XML and GDTF files from a multi-select picker. Review per-file results, add definitions directly to an open patch preview, and preserve existing modes and patch selections.
+
 - Make patch-only grandMA2 XML imports reviewable even when no embedded fixture profiles are present: group fixture types, select exact modes from the project or offline Open Fixture Library, and map source universes in bulk. Preserve same-universe multi-instance patch starts only with a verified whole-fixture mode; leave ambiguous or unpatched entries unresolved.
 
 - Add File > New Show to start a blank project, clearing the patch, custom profiles, nodes, plans and completed scenes without overwriting the previous showfile. Unsaved edits require confirmation; active recording or playback must be stopped first.

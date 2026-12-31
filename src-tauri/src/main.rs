@@ -365,6 +365,24 @@ async fn preview_show_v1() -> Result<Option<luma::importers::show::Show>, &'stat
 }
 
 #[tauri::command]
+async fn preview_profile_batch_v1(
+) -> Result<Option<luma::importers::show::ProfileBatch>, &'static str> {
+    let Some(files) = rfd::AsyncFileDialog::new()
+        .add_filter("MA2 fixture type XML or GDTF", &["xml", "gdtf"])
+        .pick_files()
+        .await
+    else {
+        return Ok(None);
+    };
+    let paths: Vec<_> = files.iter().map(|file| file.path().to_path_buf()).collect();
+    tauri::async_runtime::spawn_blocking(move || {
+        luma::importers::show::read_profile_batch(&paths).map(Some)
+    })
+    .await
+    .map_err(|_| "Cannot read fixture type files.")?
+}
+
+#[tauri::command]
 async fn preview_dmxlan_v1() -> Result<Option<luma::importers::Preview>, &'static str> {
     let Some(file) = rfd::AsyncFileDialog::new()
         .add_filter("dmXLAN", &["dxl"])
@@ -499,6 +517,7 @@ fn main() {
         export_project_v1,
         preview_dmxlan_v1,
         preview_show_v1,
+        preview_profile_batch_v1,
         start_input_v1,
         read_input_v1,
         read_input_sources_v1,
@@ -522,6 +541,7 @@ fn main() {
         export_project_v1,
         preview_dmxlan_v1,
         preview_show_v1,
+        preview_profile_batch_v1,
         start_input_v1,
         read_input_v1,
         read_input_sources_v1,

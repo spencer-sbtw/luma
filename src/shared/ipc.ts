@@ -4,7 +4,7 @@ import { previewSchema } from "../domain/dmxlan";
 import type { BrowserVenue } from "../domain/browserVenue";
 import { framesSchema, receiveDiagnosticsSchema, sourcesSchema, type Input } from "../domain/frames";
 import { parseWorkspace, type Workspace } from "../domain/workspace";
-import { showSchema } from "../domain/show";
+import { profileBatchSchema, showSchema } from "../domain/show";
 import {
   pdfAssetV1Schema,
   planPageV1Schema,
@@ -118,6 +118,10 @@ export const projectAssetSourceV1: PlotAssetSourceV1 = {
 
 export async function chooseDmxlan() {
   return previewSchema.nullable().parse(await invoke<unknown>("preview_dmxlan_v1"));
+}
+
+export async function chooseProfileBatch() {
+  return profileBatchSchema.nullable().parse(await invoke<unknown>("preview_profile_batch_v1"));
 }
 
 export async function chooseShow() {

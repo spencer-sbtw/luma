@@ -19,7 +19,7 @@ import { PatchEditor } from "../features/patch/PatchEditor";
 import { FixturePlot } from "../features/plot/FixturePlot";
 import { ShowImportPanel } from "../features/imports/ShowImportPanel";
 import { OflPanel } from "../features/imports/OflPanel";
-import { importShow, type FixtureMappings, type Show } from "../domain/show";
+import { importShow, type FixtureMappings, type ProfileBatch, type Show } from "../domain/show";
 import { PdfPlanPlot } from "../features/plot/PdfPlanPlot";
 import type { ProjectCommandsV1, RecentProject } from "../shared/ipc";
 
@@ -31,6 +31,7 @@ type DeskProps = {
   inventory?: ReactNode;
   releases?: ReactNode;
   chooseShow?: () => Promise<Show | null>;
+  chooseProfiles?: () => Promise<ProfileBatch | null>;
   projectCommands?: ProjectCommandsV1;
   recent?: RecentProject;
   restoreWarning?: string;
@@ -88,7 +89,7 @@ function projectEditorState(saved: ProjectV1) {
   return { nextLibrary, nextFixtures };
 }
 
-export function Desk({ input, title, children, chooseNodes, inventory, releases, chooseShow,
+export function Desk({ input, title, children, chooseNodes, inventory, releases, chooseShow, chooseProfiles,
   projectCommands = projectCommandsV1, recent, restoreWarning }: DeskProps) {
   const [initialProject] = useState<ProjectV1>(() => recent?.project ?? emptyProject(title));
   const [initialPatch] = useState(() => projectEditorState(initialProject));
@@ -611,7 +612,7 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
             <button onClick={() => dialog.current?.close()}>Close</button>
           </div>
           <div hidden={panel !== "Show import"}>
-            {chooseShow && <ShowImportPanel key={sceneProjectGeneration} choose={chooseShow} library={library} onImport={addShow} onOpenPatch={() => { dialog.current?.close(); editPatch(true); }} />}
+            {chooseShow && <ShowImportPanel key={sceneProjectGeneration} choose={chooseShow} chooseProfiles={chooseProfiles} library={library} onImport={addShow} onOpenPatch={() => { dialog.current?.close(); editPatch(true); }} />}
           </div>
           {panel === "Fixture library" && <OflPanel addProfile={addOflProfile} />}
           <div hidden={panel !== "Offline nodes"}>

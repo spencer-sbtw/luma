@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Workspace } from "../domain/workspace";
-import { chooseDmxlan, chooseShow, input, type RecentProject } from "../shared/ipc";
+import { chooseDmxlan, chooseProfileBatch, chooseShow, input, type RecentProject } from "../shared/ipc";
 import type { FileCommandResultV1 } from "../domain/project";
 import { Desk } from "./Desk";
 import { Releases } from "../features/releases/Releases";
@@ -43,7 +43,7 @@ export function App({ load, restore }: { load: Loader; restore?: RecentLoader })
 
   if (state.status === "ready") {
     return (
-      <Desk input={input} title={state.workspace.project.name} chooseShow={chooseShow} chooseNodes={chooseDmxlan}
+      <Desk input={input} title={state.workspace.project.name} chooseShow={chooseShow} chooseProfiles={chooseProfileBatch} chooseNodes={chooseDmxlan}
         recent={state.recent} restoreWarning={state.restoreWarning} inventory={<Inventory nodes={state.workspace.nodes} />} releases={<Releases version={version} />} />
     );
   }
