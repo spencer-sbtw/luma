@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { chosenMode, embeddedMode, fixtureTypeKey, importedProfileId, importMode, modeImportRelation, importShow, type FixtureMapping, type FixtureMappings, type ProfileBatch, type Show } from "../../domain/show";
+import { automaticMa2Mapping, chosenMode, embeddedMode, fixtureTypeKey, importedProfileId, importMode, modeImportRelation, importShow, type FixtureMapping, type FixtureMappings, type ProfileBatch, type Show } from "../../domain/show";
 import { maxUniverse, profiles, type Profile } from "../../domain/fixtures";
 import { OflPanel } from "./OflPanel";
 import "./imports.css";
@@ -146,7 +146,7 @@ export function ShowImportPanel({ choose, chooseProfiles, onImport, onOpenPatch,
 
   const groups = new Map<string, { fixture: Show["fixtures"][number]; count: number; span: number }>();
   for (const fixture of preview?.fixtures ?? []) {
-    if (!fixture.universe || !fixture.address || (!mappings.has(fixtureTypeKey(fixture)) && fixture.patchSpan === undefined && preview && embeddedMode(preview, fixture))) continue;
+    if (!fixture.universe || !fixture.address || (!fixture.profile.startsWith("ma2:") && !mappings.has(fixtureTypeKey(fixture)) && fixture.patchSpan === undefined && preview && embeddedMode(preview, fixture))) continue;
     const key = fixtureTypeKey(fixture);
     const previous = groups.get(key);
     groups.set(key, { fixture, count: (previous?.count ?? 0) + 1,
@@ -157,6 +157,12 @@ export function ShowImportPanel({ choose, chooseProfiles, onImport, onOpenPatch,
   const availableLibrary = preview?.profiles.length
     ? importShow({ profiles: preview.profiles, fixtures: [], warnings: [] }, [], library).profiles
     : library;
+  const automaticMappings = new Map<string, FixtureMapping>();
+  if (preview) for (const [key, group] of groups) {
+    const match = automaticMa2Mapping(preview, { ...group.fixture, patchSpan: group.span }, availableLibrary);
+    if (match) automaticMappings.set(key, match);
+  }
+  const resolvedMappings = new Map([...automaticMappings, ...mappings]);
   for (const profile of availableLibrary) {
     for (const mode of profile.modes) choices.set(JSON.stringify([profile.id, mode.id]), { profile, modeId: mode.id });
   }
@@ -189,7 +195,7 @@ export function ShowImportPanel({ choose, chooseProfiles, onImport, onOpenPatch,
   function canImport(fixture: Show["fixtures"][number]) {
     if (!preview || fixture.universe < 1 || fixture.address < 1 || fixture.address > 512) return false;
     const mapped = Number(universeMap.get(fixture.universe));
-    const mode = chosenMode(preview, fixture, mappings);
+    const mode = chosenMode(preview, fixture, resolvedMappings, availableLibrary);
     return Number.isInteger(mapped) && mapped >= 1 && mapped <= maxUniverse &&
       !!mode && mode.footprint >= (fixture.patchSpan ?? 1) && fixture.address + mode.footprint - 1 <= 512;
   }
@@ -267,22 +273,24 @@ export function ShowImportPanel({ choose, chooseProfiles, onImport, onOpenPatch,
           </>}
           {groups.size > 0 && <>
             <h4>Fixture type mapping</h4>
-            <p>Choose the exact fixture and DMX mode once per source type. Unmapped types remain in preview.
-              Multi-instance fixtures require a whole-fixture mode, not a single cell.</p>
-            <p>{[...groups.keys()].filter(key => mappings.has(key)).length} of {groups.size} source types mapped.</p>
+            <p>Imported MA2 models and modes are matched automatically when the name and footprint agree.
+              Review or override each match; ambiguous types remain unmapped.</p>
+            <p>{[...groups.keys()].filter(key => resolvedMappings.has(key)).length} of {groups.size} source types mapped
+              ({[...automaticMappings.keys()].filter(key => !mappings.has(key)).length} automatic).</p>
             <div className="fixture-mappings">
               {[...groups].map(([key, group]) => {
                 const title = (group.fixture.typeNumber === undefined ? "" : `#${group.fixture.typeNumber} `) +
                   (group.fixture.profile.replace(/^ma2:/, "") || "Unknown type") +
                   (group.fixture.mode ? ` / ${group.fixture.mode}` : "");
-                const mapping = mappings.get(key);
+                const mapping = resolvedMappings.get(key);
                 const selectedMode = mapping?.profile.modes.find(mode => mode.id === mapping.modeId);
                 const value = mapping ? JSON.stringify([mapping.profile.id, mapping.modeId]) : "";
                 return <div className="fixture-mapping" key={key}>
                   <strong>{title}</strong> <span>({group.count} fixtures{group.span > 1 ? `, minimum span ${group.span} slots` : ""})</span>
+                  {automaticMappings.has(key) && !mappings.has(key) && <p>Automatically matched from imported MA2 profiles.</p>}
                   <label>Fixture mode for {title}
                     <select value={value} aria-label={`Fixture mode for ${title}`} onChange={event => setMapping(key, choices.get(event.target.value))}>
-                      <option value="">Unmapped — choose a library mode</option>
+                      <option value="">{automaticMappings.has(key) ? "Reset to automatic match" : "Unmapped - choose a library mode"}</option>
                       {[...choices].map(([id, item]) => {
                         const mode = item.profile.modes.find(mode => mode.id === item.modeId)!;
                         return <option key={id} value={id} disabled={mode.footprint < group.span}>
@@ -330,7 +338,7 @@ export function ShowImportPanel({ choose, chooseProfiles, onImport, onOpenPatch,
               <ul className="node-list">
                 {preview.fixtures.map((fixture, index) => {
                   const patched = fixture.universe > 0 && fixture.address > 0;
-                  const mode = chosenMode(preview, fixture, mappings);
+                  const mode = chosenMode(preview, fixture, resolvedMappings, availableLibrary);
                   return (
                     <li key={`${fixture.key}:${index}`}>
                       <label>

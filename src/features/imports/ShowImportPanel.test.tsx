@@ -146,3 +146,24 @@ it("stages a bulk fixture definition batch into an existing patch without losing
   expect(onImport).toHaveBeenCalledWith({ ...patch, profiles: batch.profiles,
     fixtures: patch.fixtures.map(f => ({...f, universe: 12})) }, new Set([0,1]));
 });
+
+it("preselects exact saved MA2 modes and offers manual overrides", async () => {
+  const library = [{ id: "import:ma2:Pixel Bar", name: "Pixel Bar", modes: [
+    { id: "100", name: "100", footprint: 100, channels: {} },
+    { id: "80", name: "80", footprint: 80, channels: {} },
+  ] }];
+  const patch: Show = { profiles: [], warnings: [], fixtures: [
+    { key: "a", name: "Bar A", profile: "ma2:Pixel Bar 100", typeNumber: 7, mode: "", universe: 1, address: 1, patchSpan: 97 },
+    { key: "b", name: "Bar B", profile: "ma2:Pixel Bar", typeNumber: 8, mode: "", universe: 1, address: 201 },
+  ] };
+  const onImport = vi.fn(() => ({ profileCount: 0, fixtureCount: 1, warnings: [] }));
+  render(<ShowImportPanel library={library} choose={async () => patch} onImport={onImport} />);
+  fireEvent.click(screen.getByRole("button", { name: /Choose MA2 XML/ }));
+  await screen.findByText("Import preview");
+  expect(screen.getByLabelText("Fixture mode for #7 Pixel Bar 100")).toHaveProperty("value", JSON.stringify(["import:ma2:Pixel Bar", "100"]));
+  expect(screen.getByLabelText("Fixture mode for #8 Pixel Bar")).toHaveProperty("value", "");
+  fireEvent.click(screen.getByRole("button", { name: "Use source universe numbers" }));
+  fireEvent.click(screen.getByRole("button", { name: "Select all mapped fixtures (1)" }));
+  fireEvent.click(screen.getByRole("button", { name: /Import fixture types and selected fixtures/ }));
+  expect(onImport).toHaveBeenCalledWith(patch, new Set([0]));
+});

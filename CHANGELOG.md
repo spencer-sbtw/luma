@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Automatically match MA2 patch-only fixture type labels against imported and saved fixture modes, including normalized spacing/case and verified whole-fixture footprints. Keep ambiguous or conflicting matches reviewable and allow manual overrides.
+
 - Visualise explicitly mapped fixture cells and movement from received sACN data; save per-fixture pan/tilt inversion, symbol rotation and floorplan visibility with the show. Add a searchable list of patched fixtures and raise PDF zoom to 2000%. No output controls or live configuration changes.
 
 - Add separate fixture and node marker-size sliders for grid and PDF plots, including compact markers and labels on selection or hover. Sizes are local view preferences; patch, plan coordinates, and zoom remain unchanged.

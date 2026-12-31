@@ -167,3 +167,38 @@ it("enriches an existing profile with verified movement and pixel offsets withou
   expect(conflict.profiles).toEqual(result.profiles);
   expect(conflict.warnings.join(" ")).toContain("preserved");
 });
+
+it("matches previously imported MA2 types without requiring the original fixture XML again", () => {
+  const definitions: Show = {
+    profiles: [
+      { key: "ma2:Pixel Panel 100", name: "Pixel Panel", mode: "100", footprint: 100, channels: {}, pixels: [{ red: 1, blue: 2 }] },
+      { key: "ma2:Moving Head 14ch", name: "Moving Head", mode: "14ch", footprint: 14, channels: { pan: 1 } },
+      { key: "ma2:Moving Head 22ch", name: "Moving Head", mode: "22ch", footprint: 22, channels: { pan: 2 } },
+    ], fixtures: [], warnings: [],
+  };
+  const library = importShow(definitions, []).profiles;
+  const patch: Show = {
+    profiles: [], warnings: [], fixtures: [
+      { key: "a", name: "Panel", profile: "ma2: pixel   PANEL 100 ", mode: "", universe: 1, address: 1, patchSpan: 97 },
+      { key: "b", name: "Head", profile: "ma2:Moving Head 14ch", mode: "", universe: 1, address: 101 },
+      { key: "c", name: "Ambiguous", profile: "ma2:Moving Head", mode: "", universe: 1, address: 201 },
+      { key: "d", name: "Too short", profile: "ma2:Pixel Panel 100", mode: "", universe: 1, address: 301, patchSpan: 101 },
+    ],
+  };
+  const result = importShow(patch, [], library);
+  expect(result.fixtures.map(f => [f.name, f.modeId])).toEqual([["Panel", "100"], ["Head", "14ch"]]);
+  expect(result.warnings.join(" ")).toContain("Ambiguous needs a verified");
+  expect(result.warnings.join(" ")).toContain("Too short needs a verified");
+});
+
+it("does not guess between different MA2 models sharing the same display label", () => {
+  const definitions: Show = { profiles: [
+    { key: "ma2:Head 14ch", name: "Head", mode: "14ch", footprint: 14, channels: { pan: 1 } },
+    { key: "ma2:Head 14ch", name: "Head 14ch", mode: "", footprint: 14, channels: { pan: 2 } },
+  ], fixtures: [], warnings: [] };
+  const library = importShow(definitions, []).profiles;
+  const patch: Show = { profiles: [], warnings: [], fixtures: [
+    { key: "a", name: "Ambiguous head", profile: "ma2:Head 14ch", mode: "", universe: 1, address: 1 },
+  ] };
+  expect(importShow(patch, [], library).fixtures).toHaveLength(0);
+});

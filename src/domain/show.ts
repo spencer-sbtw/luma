@@ -57,10 +57,51 @@ export function embeddedMode(show: Show, fixture: ShowFixture) {
   return candidates.length === 1 ? candidates[0] : undefined;
 }
 
-export function chosenMode(show: Show, fixture: ShowFixture, mappings: FixtureMappings) {
+const maLabel = (value: string) => value.trim().replace(/\s+/gu, " ").toLowerCase();
+
+export function automaticMa2Mapping(show: Show, fixture: ShowFixture, library: readonly Profile[]): FixtureMapping | undefined {
+  if (!fixture.profile.startsWith("ma2:")) return undefined;
+  const label = maLabel(fixture.profile.slice(4));
+  if (!label) return undefined;
+  const requestedMode = maLabel(fixture.mode);
+  const exact: FixtureMapping[] = [];
+  const modelOnly: FixtureMapping[] = [];
+  for (const profile of library) {
+    if (!profile.id.startsWith("import:ma2:")) continue;
+    // The stable imported ID preserves the full original MA2 model name even
+    // when the project's display name is shortened on save.
+    const model = maLabel(profile.id.slice("import:ma2:".length));
+    for (const mode of profile.modes) {
+      if (requestedMode && maLabel(mode.id) !== requestedMode && maLabel(mode.name) !== requestedMode) continue;
+      const candidate = { profile, modeId: mode.id };
+      if (label === model) modelOnly.push(candidate);
+      else if (mode.id !== "default" && label === maLabel(model + " " + mode.id)) exact.push(candidate);
+    }
+  }
+  const candidates = [...exact, ...modelOnly];
+  if (!candidates.length) return undefined;
+  // Multiple saved variants are safe only if their physical and displayed
+  // mappings are identical. Never use channel count as the sole identifier.
+  const first = candidates.find(item => item.modeId === "default") ?? candidates[0]!;
+  const mode = first.profile.modes.find(item => item.id === first.modeId)!;
+  if (candidates.some(item => item.profile.id !== first.profile.id ||
+      modeImportRelation(mode, item.profile.modes.find(candidate => candidate.id === item.modeId)!) !== "same")) return undefined;
+  if (mode.footprint < (fixture.patchSpan ?? 1) || mode.footprint < 1 || fixture.address + mode.footprint - 1 > 512) return undefined;
+  // A conflicting staged definition must not silently be replaced by a saved
+  // mapping that happens to have the same model label.
+  if (show.profiles.some(raw => raw.key.startsWith("ma2:") &&
+      importedProfileId(raw) === first.profile.id &&
+      (raw.mode || "default") === mode.id && modeImportRelation(mode, importMode(raw)) === "conflict")) return undefined;
+  return first;
+}
+
+export function chosenMode(show: Show, fixture: ShowFixture, mappings: FixtureMappings, library: readonly Profile[] = []) {
   const explicit = mappings.get(fixtureTypeKey(fixture));
   if (explicit) return explicit.profile.modes.find(mode => mode.id === explicit.modeId);
-  // Multi-instance patch-only exports require a reviewed whole-fixture mode.
+  if (fixture.profile.startsWith("ma2:")) {
+    const automatic = automaticMa2Mapping(show, fixture, library);
+    return automatic?.profile.modes.find(mode => mode.id === automatic.modeId);
+  }
   return fixture.patchSpan !== undefined ? undefined : embeddedMode(show, fixture);
 }
 
@@ -203,9 +244,10 @@ export function importShow(
       ? targets.filter(candidate => candidate.modeId === raw.mode)
       : targets;
     const manual = mappings.get(fixtureTypeKey(raw));
-    const target = manual
-      ? { profileId: manual.profile.id, modeId: manual.modeId }
-      : raw.patchSpan === undefined && modeTargets.length === 1 ? modeTargets[0] : undefined;
+    const matching = manual ?? automaticMa2Mapping(show, raw, importedProfiles);
+    const target = matching
+      ? { profileId: matching.profile.id, modeId: matching.modeId }
+      : !raw.profile.startsWith("ma2:") && raw.patchSpan === undefined && modeTargets.length === 1 ? modeTargets[0] : undefined;
     const mode = target && modeFor(target, importedProfiles);
     if (!target || !mode || mode.footprint < (raw.patchSpan ?? 1)) {
       warnings.push(`${raw.name || `Fixture ${index + 1}`} needs a verified fixture type and mode; it was left in preview.`);
