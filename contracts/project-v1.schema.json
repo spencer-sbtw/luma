@@ -79,9 +79,29 @@
             "green": { "type": "integer", "minimum": 1, "maximum": 512 },
             "blue": { "type": "integer", "minimum": 1, "maximum": 512 },
             "white": { "type": "integer", "minimum": 1, "maximum": 512 },
-            "amber": { "type": "integer", "minimum": 1, "maximum": 512 }
+            "amber": { "type": "integer", "minimum": 1, "maximum": 512 },
+            "pan": { "type": "integer", "minimum": 1, "maximum": 512 },
+            "tilt": { "type": "integer", "minimum": 1, "maximum": 512 },
+            "panFine": { "type": "integer", "minimum": 1, "maximum": 512 },
+            "tiltFine": { "type": "integer", "minimum": 1, "maximum": 512 }
           },
           "additionalProperties": false
+        },
+        "pixels": {
+          "type": "array",
+          "maxItems": 512,
+          "items": {
+            "type": "object",
+            "properties": {
+              "intensity": { "type": "integer", "minimum": 1, "maximum": 512 },
+              "red": { "type": "integer", "minimum": 1, "maximum": 512 },
+              "green": { "type": "integer", "minimum": 1, "maximum": 512 },
+              "blue": { "type": "integer", "minimum": 1, "maximum": 512 },
+              "white": { "type": "integer", "minimum": 1, "maximum": 512 },
+              "amber": { "type": "integer", "minimum": 1, "maximum": 512 }
+            },
+            "additionalProperties": false
+          }
         }
       },
       "required": ["id", "name", "footprint", "channels"],
@@ -127,7 +147,11 @@
         "modeId": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S" },
         "patchBreaks": { "type": "array", "items": { "$ref": "#/$defs/patchBreak" }, "maxItems": 32 },
         "gridPosition": { "$ref": "#/$defs/gridPosition" },
-        "source": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S" }
+        "source": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "\\S" },
+        "panInvert": { "type": "boolean" },
+        "tiltInvert": { "type": "boolean" },
+        "rotationDeg": { "type": "number", "minimum": 0, "exclusiveMaximum": 360 },
+        "hiddenFromPlot": { "type": "boolean" }
       },
       "required": ["id", "name", "typeId", "modeId", "patchBreaks"],
       "additionalProperties": false

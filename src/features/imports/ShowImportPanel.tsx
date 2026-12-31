@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { chosenMode, embeddedMode, fixtureTypeKey, importedProfileId, importShow, type FixtureMapping, type FixtureMappings, type ProfileBatch, type Show } from "../../domain/show";
+import { chosenMode, embeddedMode, fixtureTypeKey, importedProfileId, importMode, modeImportRelation, importShow, type FixtureMapping, type FixtureMappings, type ProfileBatch, type Show } from "../../domain/show";
 import { maxUniverse, profiles, type Profile } from "../../domain/fixtures";
 import { OflPanel } from "./OflPanel";
 import "./imports.css";
@@ -31,6 +31,9 @@ const safeImportErrors = new Set([
   "grandMA2 export exceeds preview limits.",
   "Missing grandMA2 fixture type name.",
   "Invalid grandMA2 channel offset.",
+  "Invalid grandMA2 module index.",
+  "Invalid grandMA2 instance index.",
+  "Unknown grandMA2 instance module.",
   "Overlapping grandMA2 channel offsets.",
   "Ambiguous grandMA2 channel mapping.",
   "Expected MVR 1.5 or 1.6.",
@@ -105,17 +108,26 @@ export function ShowImportPanel({ choose, chooseProfiles, onImport, onOpenPatch,
         const modes = definitions.get(id) ?? new Map();
         const previous = modes.get(modeId);
         const label = `${raw.name} / ${raw.mode || "Default"}`;
+        const incoming = importMode(raw);
         if (previous) {
-          const identical = previous.footprint === raw.footprint &&
-            JSON.stringify(Object.entries(previous.channels).sort()) === JSON.stringify(Object.entries(raw.channels).sort());
-          notices.push(`${label}: ${identical ? "already available" : "conflicts with an existing mode; original kept"}.`);
-          if (!identical || next.some(item => item.key === raw.key && (item.mode || "default") === modeId)) continue;
+          const relation = modeImportRelation(previous, incoming);
+          notices.push(`${label}: ${relation === "same" ? "already available" : relation === "enrich" ? "additional verified visual mappings" : "conflicts with an existing mode; original kept"}.`);
+          if (relation === "conflict") continue;
+          const stagedIndex = next.findIndex(item => item.key === raw.key && (item.mode || "default") === modeId);
+          if (stagedIndex >= 0) {
+            if (relation === "enrich") {
+              next[stagedIndex] = raw;
+              modes.set(modeId, incoming);
+            }
+            continue;
+          }
+          if (relation === "enrich") modes.set(modeId, incoming);
         } else {
           if (totalModes >= 512 || definitions.size >= 512 && !definitions.has(id)) {
             notices.push(`${label}: project fixture-mode limit reached.`);
             continue;
           }
-          modes.set(modeId, { id: modeId, name: raw.mode || "Default", footprint: raw.footprint, channels: raw.channels });
+          modes.set(modeId, incoming);
           definitions.set(id, modes);
           totalModes++;
         }
@@ -213,8 +225,8 @@ export function ShowImportPanel({ choose, chooseProfiles, onImport, onOpenPatch,
       <h2>Show file import</h2>
       <p>Preview and import grandMA2 XML patches, MVR 1.5/1.6, and GDTF 1.1/1.2 fixture types.
         Save the project to keep imported fixture profiles and applied patch. Import does not change the console or hardware.</p>
-      {batchReport.length > 0 && <details open>
-        <summary>Fixture file results ({batchReport.length} files)</summary>
+      {batchReport.length > 0 && <details>
+        <summary>Fixture file results ({batchReport.filter(file => file.accepted > 0).length}/{batchReport.length} accepted; {batchReport.filter(file => file.accepted === 0).length} need review)</summary>
         <ul className="node-list">{batchReport.map((file, index) => <li key={index}>
           <strong>{file.name}</strong> · {file.accepted} supported mode(s)
           {file.messages.map((message, i) => <p className="warning" key={i}>{message}</p>)}
@@ -304,6 +316,7 @@ export function ShowImportPanel({ choose, chooseProfiles, onImport, onOpenPatch,
                 {preview.profiles.map((profile, index) => (
                   <li key={`${profile.key}:${profile.mode}:${index}`}>
                     <strong>{profile.name}</strong> · {profile.mode || "Default"} · {profile.footprint} slots
+                    {!!profile.pixels?.length && <p>{profile.pixels.length} independently mapped pixel cell(s)</p>}
                     <p>{Object.entries(profile.channels).map(([attribute, offset]) =>
                       `${attribute} ${offset}`).join(" · ") || "No visual channels mapped"}</p>
                   </li>

@@ -29,13 +29,13 @@ describe("bounded PDF page rendering", () => {
   });
 });
 
-it("rerasterizes a tight 1600% view without exceeding the GPU pixel budget", () => {
+it("rerasterizes a tight 2000% view without exceeding the GPU pixel budget", () => {
   const enlarged = viewportRaster({ width: 1280, height: 720 },
-    { width: 3840, height: 2160 }, 16, { x: -6000, y: -1000 }, 2)!;
-  expect(enlarged.left).toBe(375);
-  expect(enlarged.cssWidth).toBe(240);
+    { width: 3840, height: 2160 }, 20, { x: -6000, y: -1000 }, 2)!;
+  expect(enlarged.left).toBe(300);
+  expect(enlarged.cssWidth).toBe(192);
   expect(enlarged.pixelWidth * enlarged.pixelHeight).toBeLessThanOrEqual(maximumCanvasPixels);
-  expect(enlarged.transform[0]).toBeGreaterThan(16);
+  expect(enlarged.transform[0]).toBeGreaterThan(20);
   expect(enlarged.cssWidth).toBeLessThan(1280);
 });
 

@@ -21,6 +21,9 @@ pub struct Profile {
     pub mode: String,
     pub footprint: u16,
     pub channels: BTreeMap<String, u16>,
+    /// Emitter cells in source instance order, at fixture-wide physical offsets.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pixels: Vec<BTreeMap<String, u16>>,
 }
 
 #[derive(Serialize)]

@@ -92,3 +92,17 @@ it("finds a free position if a marker moved onto the pending draft", () => {
   click("Add fixture");
   expect(props.onChange.mock.calls[0]![0][1]).not.toMatchObject(occupied);
 });
+
+it("saves fixture plot settings only when changes are applied and keeps its patch", () => {
+  const fixture = newFixture([]);
+  const changed = setup([fixture]);
+  change("Rotation (degrees)", "90");
+  fireEvent.click(screen.getByLabelText("Invert pan"));
+  fireEvent.click(screen.getByLabelText("Invert tilt"));
+  expect(changed).not.toHaveBeenCalled();
+  click("Apply changes");
+  expect(changed).toHaveBeenCalledWith([{ ...fixture, rotationDeg: 90, panInvert: true, tiltInvert: true }]);
+  change("Rotation (degrees)", "180");
+  click("Discard");
+  expect(screen.getByLabelText("Rotation (degrees)")).toHaveProperty("value", "90");
+});

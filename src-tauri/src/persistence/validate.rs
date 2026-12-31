@@ -193,6 +193,32 @@ pub fn validate_project(
                     "Mode footprint must be 1..512.",
                 );
             }
+            check_limit(
+                &mode.pixels.len(),
+                512,
+                &format!("{mode_path}/pixels"),
+                &mut issues,
+            );
+            for (pixel_index, pixel) in mode.pixels.iter().enumerate() {
+                for (attribute, slot) in pixel {
+                    if matches!(
+                        attribute,
+                        FixtureAttributeV1::Pan
+                            | FixtureAttributeV1::Tilt
+                            | FixtureAttributeV1::PanFine
+                            | FixtureAttributeV1::TiltFine
+                    ) || *slot == 0
+                        || *slot > mode.footprint
+                    {
+                        push_issue(
+                            &mut issues,
+                            format!("{mode_path}/pixels/{pixel_index}/{attribute:?}").to_lowercase(),
+                            "invalid_pixel_channel",
+                            "Pixel channels must be colour or intensity slots within the mode footprint.",
+                        );
+                    }
+                }
+            }
             for (attribute, slot) in &mode.channels {
                 if *slot == 0 || *slot > mode.footprint {
                     push_issue(
@@ -220,6 +246,17 @@ pub fn validate_project(
         add_uuid(&fixture.id, format!("{path}/id"), &mut ids, &mut issues);
         check_name(&fixture.name, &format!("{path}/name"), &mut issues);
         validate_grid_position(fixture.grid_position.as_ref(), &path, &mut issues);
+        if fixture
+            .rotation_deg
+            .is_some_and(|rotation| !(0.0..360.0).contains(&rotation))
+        {
+            push_issue(
+                &mut issues,
+                format!("{path}/rotationDeg"),
+                "out_of_range",
+                "Fixture rotation must be at least 0 and less than 360 degrees.",
+            );
+        }
         if let Some(source) = &fixture.source {
             check_bounded_nonblank(source, 512, &format!("{path}/source"), &mut issues);
         }

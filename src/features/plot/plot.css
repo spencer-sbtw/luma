@@ -259,3 +259,83 @@
 .arrange-menu button:nth-of-type(3n+1) { border-top: 1px solid #435165; }
 .arrange-menu button:enabled:is(:hover,:focus-visible) { background: #334458; outline-offset: -2px; }
 .arrange-menu button:disabled { opacity: .55; cursor: default; }
+
+/* Display-only marker sizing: visual size and hit area are deliberately separate. */
+.plot-marker-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .35rem 1rem;
+  margin: 0 0 .5rem;
+  color: #c4cedc;
+  font-size: .8rem;
+}
+.plot-marker-controls label { display: flex; align-items: center; gap: .4rem; }
+.plot-marker-controls input { width: clamp(4rem, 13cqw, 8rem); accent-color: var(--accent); }
+.plot-marker-controls label > span { min-width: 2.6rem; font-variant-numeric: tabular-nums; }
+.fixture-plot .plot-marker,
+.fixture-plot .plot-marker.device,
+.pdf-plan-plot .plot-marker.pdf-placement {
+  --plot-marker-size: 37px;
+  width: max(14px, var(--plot-marker-size));
+  height: max(14px, var(--plot-marker-size));
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  display: grid;
+  place-items: center;
+}
+.fixture-plot .plot-marker.device { --plot-marker-size: 26px; }
+.fixture-plot .plot-marker::before {
+  content: "";
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  width: var(--plot-marker-size);
+  height: var(--plot-marker-size);
+  box-sizing: border-box;
+  background: #10141b;
+  border: 1px solid #6d7889;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.fixture-plot .plot-marker.device::before { background: #0b2330; border-color: #77ccdb; }
+.pdf-plan-plot .plot-marker.pdf-placement::before { background: #111a; border-color: #e4e9f1; }
+.pdf-plan-plot .plot-marker.pdf-placement.device::before { border-radius: .35rem; background: #0b2330; border-color: #77ccdb; }
+.fixture-plot .plot-marker[aria-pressed="true"]::before {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px #0b2330, 0 0 0 4px #ffcd78;
+}
+.fixture-plot .plot-marker:is(:hover, :focus-visible)::before { border-color: white; }
+.fixture-plot .plot-lamp,
+.fixture-plot .node-core {
+  position: relative;
+  width: max(2px, calc(var(--plot-marker-size) * .73));
+  height: max(2px, calc(var(--plot-marker-size) * .73));
+  pointer-events: none;
+}
+.fixture-plot .node-core {
+  width: max(2px, calc(var(--plot-marker-size) * .43));
+  height: max(2px, calc(var(--plot-marker-size) * .43));
+}
+.fixture-plot .plot-marker[data-compact="true"]:not(:hover, :focus-visible, [aria-pressed="true"]) .plot-caption { visibility: hidden; }
+
+.fixture-plot .plot-marker:is(:hover, :focus-visible, [aria-pressed="true"]) { border: 0; background: transparent; box-shadow: none; }
+
+.fixture-plot .plot-fixture-symbol {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: max(2px, calc(var(--plot-marker-size) * .73));
+  height: max(2px, calc(var(--plot-marker-size) * .73));
+  pointer-events: none;
+}
+.fixture-plot .plot-fixture-symbol .plot-lamp { width: 100%; height: 100%; }
+.plot-pixels { display: grid; gap: 1px; width: 100%; height: 100%; overflow: hidden; }
+.plot-pixel { display: block; min-width: 0; min-height: 0; background: repeating-linear-gradient(-45deg, #343e49 0 1px, #1c2632 1px 2px); }
+.plot-direction { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 1px #000); }
+.plot-direction line { stroke: #fff; stroke-width: 7; stroke-linecap: round; }
+.plot-direction circle { fill: #ffcd78; stroke: #151a21; stroke-width: 5; }

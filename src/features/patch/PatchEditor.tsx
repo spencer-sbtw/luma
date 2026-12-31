@@ -25,7 +25,7 @@ export function PatchEditor({ fixtures, selectedId, onSelect, onChange, onDraftC
   const profile = profiles.find(item => item.id === draft.profileId);
   const mode = modeFor(draft, profiles);
   // The plot may move a fixture while its patch is being edited.
-  const candidate = { ...draft, name: draft.name.trim(), x: base.x, y: base.y };
+  const candidate = { ...draft, name: draft.name.trim(), x: base.x, y: base.y, hiddenFromPlot: base.hiddenFromPlot };
   const issues = validateFixture(candidate, fixtures, profiles);
 
   function update(changes: Partial<Fixture>) {
@@ -108,6 +108,18 @@ export function PatchEditor({ fixtures, selectedId, onSelect, onChange, onDraftC
               value={draft.address || ""} onChange={e => update({ address: Number(e.target.value) })} />
           </label>
         </div>
+        <fieldset className="patch-plot-options">
+          <legend>Plot appearance</legend>
+          <label>Rotation (degrees)
+            <input type="number" min={0} max={359} step={1}
+              value={draft.rotationDeg ?? 0} onChange={e => update({ rotationDeg: Number(e.target.value) })} />
+          </label>
+          <label><input type="checkbox" checked={draft.panInvert ?? false}
+            onChange={e => update({ panInvert: e.target.checked })} /> Invert pan</label>
+          <label><input type="checkbox" checked={draft.tiltInvert ?? false}
+            onChange={e => update({ tiltInvert: e.target.checked })} /> Invert tilt</label>
+          <small>Display only; does not change DMX output.</small>
+        </fieldset>
         {mode && <div className="patch-map">
           <strong>Footprint · {mode.footprint} {mode.footprint === 1 ? "slot" : "slots"}</strong>
           {Object.entries(mode.channels).map(([attribute, channel]) =>

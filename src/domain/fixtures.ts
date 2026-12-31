@@ -1,10 +1,12 @@
-export type Attribute = "intensity" | "red" | "green" | "blue" | "white" | "amber";
+export type Attribute = "intensity" | "red" | "green" | "blue" | "white" | "amber" | "pan" | "tilt" | "panFine" | "tiltFine";
 
 export type Mode = {
   id: string;
   name: string;
   footprint: number;
   channels: Partial<Record<Attribute, number>>;
+  /** Ordered per-instance colour/intensity slots, relative to the whole fixture. */
+  pixels?: Partial<Record<Attribute, number>>[];
 };
 
 export type Profile = { id: string; name: string; modes: readonly Mode[]; source?: string };
@@ -18,6 +20,10 @@ export type Fixture = {
   address: number;
   x: number;
   y: number;
+  panInvert?: boolean;
+  tiltInvert?: boolean;
+  rotationDeg?: number;
+  hiddenFromPlot?: boolean;
 };
 
 // These generic personalities describe exact, one-based 8-bit channel orders.
@@ -54,6 +60,9 @@ export function modeFor({ profileId, modeId }: Pick<Fixture, "profileId" | "mode
 export function validateFixture(fixture: Fixture, others: readonly Fixture[], library = profiles): string[] {
   const errors: string[] = [];
   const { name, address, universe } = fixture;
+  if (fixture.rotationDeg !== undefined && (!Number.isFinite(fixture.rotationDeg) || fixture.rotationDeg < 0 || fixture.rotationDeg >= 360)) {
+    errors.push("Choose a rotation from 0 to less than 360 degrees.");
+  }
   if (!name.trim() || Array.from(name).length > 64) errors.push("Enter a name of 1 to 64 characters.");
   if (others.length >= maxFixtures && !others.some(f => f.id === fixture.id)) {
     errors.push(`This session supports up to ${maxFixtures} fixtures.`);

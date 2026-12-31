@@ -4,12 +4,15 @@ import {
   validateFixture, type Attribute, type Fixture, type Mode, type Profile,
 } from "./fixtures";
 
+import { fixturePixelsSchema } from "./project";
+
 const profileSchema = z.object({
   key: z.string().max(512),
   name: z.string().max(512),
   mode: z.string().max(512),
   footprint: z.number().int().min(0).max(512),
   channels: z.record(z.string(), z.number().int().min(1).max(512)),
+  pixels: fixturePixelsSchema.optional(),
 }).strict();
 
 const fixtureSchema = z.object({
@@ -61,7 +64,7 @@ export function chosenMode(show: Show, fixture: ShowFixture, mappings: FixtureMa
   return fixture.patchSpan !== undefined ? undefined : embeddedMode(show, fixture);
 }
 
-const attributes: ReadonlySet<string> = new Set(["intensity", "red", "green", "blue", "white", "amber"]);
+const attributes: ReadonlySet<string> = new Set(["intensity", "red", "green", "blue", "white", "amber", "pan", "tilt", "panFine", "tiltFine"]);
 type ImportedMode = { profileId: string; modeId: string };
 
 function isAttribute(value: string): value is Attribute {
@@ -75,6 +78,38 @@ export type ShowImportResult = {
   fixtureCount: number;
   warnings: string[];
 };
+
+function channelSignature(channels: Readonly<Record<string, number | undefined>>) {
+  return JSON.stringify(Object.entries(channels).sort());
+}
+
+// Only enrich a saved mode when the physical layout and all existing visual
+// mappings agree. Never overwrite a conflicting definition or its footprint.
+export function modeImportRelation(saved: Mode, incoming: Mode): "same" | "enrich" | "conflict" {
+  if (saved.footprint !== incoming.footprint) return "conflict";
+  const previousPixels = saved.pixels ?? [];
+  const nextPixels = incoming.pixels ?? [];
+  const equalPixels = previousPixels.length === nextPixels.length &&
+    previousPixels.every((cell, i) => channelSignature(cell) === channelSignature(nextPixels[i]!));
+  if (channelSignature(saved.channels) === channelSignature(incoming.channels) && equalPixels) return "same";
+  if (previousPixels.length && !equalPixels) return "conflict";
+  if (Object.entries(saved.channels).some(([attribute, offset]) => incoming.channels[attribute as Attribute] !== offset)) return "conflict";
+  return "enrich";
+}
+
+export function importMode(raw: Show["profiles"][number]): Mode {
+  const channels: Partial<Record<Attribute, number>> = {};
+  for (const [attribute, offset] of Object.entries(raw.channels)) {
+    if (isAttribute(attribute)) channels[attribute] = offset;
+  }
+  return {
+    id: raw.mode || "default",
+    name: raw.mode || "Default",
+    footprint: raw.footprint,
+    channels,
+    ...(raw.pixels?.length ? { pixels: raw.pixels } : {}),
+  };
+}
 
 export function importedProfileId(profile: Show["profiles"][number]) {
   const prefix = profile.key.startsWith("ma2:") ? `import:ma2:${profile.name}` : `import:gdtf:${profile.key}`;
@@ -96,24 +131,19 @@ export function importShow(
     const profileId = importedProfileId(raw);
     const existing = updatedLibrary.get(profileId);
     const modeId = raw.mode || "default";
-    const channels: Partial<Record<Attribute, number>> = {};
-    for (const [attribute, offset] of Object.entries(raw.channels)) {
-      if (isAttribute(attribute)) channels[attribute] = offset;
-    }
-
-    const mode: Mode = {
-      id: modeId,
-      name: raw.mode || "Default",
-      footprint: raw.footprint,
-      channels,
-    };
+    const mode = importMode(raw);
     const modes = [...(existing?.modes ?? [])];
     const index = modes.findIndex(candidate => candidate.id === mode.id);
     if (index >= 0) {
       const saved = modes[index]!;
-      if (saved.footprint !== mode.footprint || JSON.stringify(Object.entries(saved.channels).sort()) !== JSON.stringify(Object.entries(mode.channels).sort())) {
+      const relation = modeImportRelation(saved, mode);
+      if (relation === "conflict") {
         warnings.push(`Existing mode ${raw.name} / ${mode.name} differs; its saved definition was preserved.`);
         continue;
+      }
+      if (relation === "enrich") {
+        modes[index] = { ...mode, name: saved.name };
+        addedProfileIds.add(profileId);
       }
     } else {
       modes.push(mode);

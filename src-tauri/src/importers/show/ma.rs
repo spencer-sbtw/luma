@@ -2,6 +2,7 @@
 
 use super::{Fixture, Profile, Show};
 use roxmltree::{Document, Node};
+use std::collections::{BTreeMap, BTreeSet};
 
 const MA: &str = "http://schemas.malighting.de/grandma2/xml/MA";
 const INVALID: &str = "Unsupported grandMA2 XML structure or version.";
@@ -138,8 +139,11 @@ fn attribute(channel: Node<'_, '_>) -> Option<&'static str> {
         return None;
     }
     let attribute = channel.attribute("attribute")?;
-    if attribute == "DIM" {
-        return Some("intensity");
+    match attribute {
+        "DIM" => return Some("intensity"),
+        "PAN" => return Some("pan"),
+        "TILT" => return Some("tilt"),
+        _ => {}
     }
     // ColorRGB also encodes subtractive CMY. Require explicit additive ranges.
     let function = only(channel, "ChannelFunction")?;
@@ -171,21 +175,41 @@ fn fixture_type(node: Node<'_, '_>, out: &mut Show) -> Result<(), &'static str> 
     if key.len() > 512 {
         return Err(LIMIT);
     }
-    let module = only(node, "Modules").and_then(|n| only(n, "Module"));
-    let instance = only(node, "Instances").and_then(|n| only(n, "Instance"));
-    let Some(module) = module.filter(|m| m.attribute("index") == Some("0")) else {
-        warn(out, "Only single-module grandMA2 profiles are supported.");
+    let Some(modules_node) = only(node, "Modules") else {
+        warn(out, "Missing grandMA2 module definitions.");
         return Ok(());
     };
-    if !instance
-        .is_some_and(|n| n.attribute("module_index") == Some("0") && !n.has_attribute("patch"))
-    {
-        warn(
-            out,
-            "Missing, offset or multiple instances cannot be flattened safely.",
-        );
+    let Some(instances_node) = only(node, "Instances") else {
+        warn(out, "Missing grandMA2 instance definitions.");
+        return Ok(());
+    };
+    let mut modules = BTreeMap::new();
+    for module in children(modules_node, "Module") {
+        let Some(index) = module
+            .attribute("index")
+            .and_then(|v| v.parse::<u16>().ok())
+            .filter(|v| *v < 512)
+        else {
+            return Err("Invalid grandMA2 module index.");
+        };
+        if children(module, "ChannelType").take(1025).count() > 1024 {
+            return Err(LIMIT);
+        }
+        if modules.insert(index, module).is_some() {
+            return Err("Invalid grandMA2 module index.");
+        }
+    }
+    let instances: Vec<_> = children(instances_node, "Instance").collect();
+    if modules.is_empty() || instances.is_empty() || instances.len() > 512 {
+        warn(out, "Missing or excessive grandMA2 module instances.");
         return Ok(());
     }
+    // Explicit MA2 instance patch values are one-based offsets within a fixture.
+    // Root instance 0 starts at slot 1 when no patch attribute is present.
+    // The whole-fixture physical offsets also identify each additive emitter.
+    let multi = instances.len() > 1;
+    let mut module_uses = BTreeMap::new();
+    let mut visual_instances = BTreeMap::new();
     let mut profile = Profile {
         key,
         name: name.into(),
@@ -193,46 +217,150 @@ fn fixture_type(node: Node<'_, '_>, out: &mut Show) -> Result<(), &'static str> 
         ..Profile::default()
     };
     let mut occupied = [false; 512];
-    for channel in children(module, "ChannelType") {
-        if channel.has_attribute("break") || !channel.has_attribute("coarse") {
+    let mut instance_ids = BTreeSet::new();
+    for instance in instances {
+        let Some(index) = (match instance.attribute("index") {
+            Some(value) => value.parse::<u16>().ok().filter(|v| *v < 512),
+            None if !multi => Some(0),
+            None => None,
+        }) else {
+            return Err("Invalid grandMA2 instance index.");
+        };
+        if !instance_ids.insert(index) {
+            return Err("Invalid grandMA2 instance index.");
+        }
+        let Some(module_id) = instance
+            .attribute("module_index")
+            .and_then(|v| v.parse::<u16>().ok())
+        else {
+            return Err("Unknown grandMA2 instance module.");
+        };
+        let Some(module) = modules.get(&module_id) else {
+            return Err("Unknown grandMA2 instance module.");
+        };
+        *module_uses.entry(module_id).or_insert(0u16) += 1;
+        if instance.has_attribute("break") {
             warn(
                 out,
-                "Profiles with explicit breaks or virtual channels were skipped.",
+                "Profiles with explicit physical DMX breaks require a verified mapping.",
             );
             return Ok(());
         }
-        for byte in ["coarse", "fine", "ultra"] {
-            let Some(value) = channel.attribute(byte) else {
-                continue;
-            };
-            let Ok(offset @ 1..=512) = value.parse::<u16>() else {
-                return Err("Invalid grandMA2 channel offset.");
-            };
-            let slot = &mut occupied[usize::from(offset - 1)];
-            if *slot {
-                return Err("Overlapping grandMA2 channel offsets.");
-            }
-            *slot = true;
-            profile.footprint = profile.footprint.max(offset);
-            if byte != "coarse" {
-                warn(out, "Fine and ultra bytes count towards the footprint. Only coarse values are displayed.");
-            } else if let Some(key) = attribute(channel) {
-                if profile.channels.insert(key.into(), offset).is_some() {
-                    return Err("Ambiguous grandMA2 channel mapping.");
+        let base = match instance.attribute("patch") {
+            Some(value) => value.parse::<u16>().ok().filter(|v| (1..=512).contains(v)),
+            None if index == 0 => Some(1),
+            None => None,
+        };
+        let Some(base) = base else {
+            warn(
+                out,
+                "Instance patch offsets are incomplete or outside one DMX universe.",
+            );
+            return Ok(());
+        };
+        let mut visual = BTreeMap::new();
+        let mut seen_attributes = BTreeSet::new();
+        for channel in children(*module, "ChannelType") {
+            let attr = attribute(channel);
+            // Virtual attributes have no physical bytes and consume no DMX slots.
+            if !channel.has_attribute("coarse") {
+                if channel.has_attribute("fine") || channel.has_attribute("ultra") {
+                    return Err("Invalid grandMA2 channel offset.");
                 }
-            } else {
-                warn(out, "Unmapped channels, complex functions and non-additive colours are excluded from visualisation.");
+                warn(
+                    out,
+                    "Virtual channels are excluded from visualisation and consume no DMX slots.",
+                );
+                continue;
+            }
+            if channel.has_attribute("break") {
+                warn(
+                    out,
+                    "Profiles with explicit physical DMX breaks require a verified mapping.",
+                );
+                return Ok(());
+            }
+            for byte in ["coarse", "fine", "ultra"] {
+                let Some(value) = channel.attribute(byte) else {
+                    continue;
+                };
+                let Ok(offset @ 1..=512) = value.parse::<u16>() else {
+                    return Err("Invalid grandMA2 channel offset.");
+                };
+                let offset = base + offset - 1;
+                if offset > 512 {
+                    return Err("Invalid grandMA2 channel offset.");
+                }
+                let slot = &mut occupied[usize::from(offset - 1)];
+                if *slot {
+                    return Err("Overlapping grandMA2 channel offsets.");
+                }
+                *slot = true;
+                profile.footprint = profile.footprint.max(offset);
+                let mapped = match (byte, attr) {
+                    ("coarse", attr) => attr,
+                    ("fine", Some("pan")) => Some("panFine"),
+                    ("fine", Some("tilt")) => Some("tiltFine"),
+                    _ => None,
+                };
+                if let Some(key) = mapped {
+                    if seen_attributes.insert(key) {
+                        visual.insert(key.to_owned(), offset);
+                    } else {
+                        visual.remove(key);
+                        if matches!(key, "pan" | "tilt") {
+                            let fine = if key == "pan" { "panFine" } else { "tiltFine" };
+                            visual.remove(fine);
+                            seen_attributes.insert(fine);
+                        }
+                        warn(
+                            out,
+                            "Ambiguous duplicate attributes are excluded from visualisation.",
+                        );
+                    }
+                } else if byte == "coarse" {
+                    warn(out, "Unmapped channels, complex functions and non-additive colours are excluded from visualisation.");
+                } else {
+                    warn(
+                        out,
+                        "Unmapped fine and ultra bytes are reserved in the physical footprint.",
+                    );
+                }
+            }
+        }
+        visual_instances.insert(index, (module_id, visual));
+    }
+    for (index, (module_id, mut visual)) in visual_instances {
+        if !multi || index == 0 && module_uses[&module_id] == 1 {
+            profile.channels = visual;
+        } else {
+            visual
+                .retain(|key, _| !matches!(key.as_str(), "pan" | "tilt" | "panFine" | "tiltFine"));
+            if visual.keys().any(|key| key != "intensity") {
+                profile.pixels.push(visual);
             }
         }
     }
-    if profile.channels.is_empty() || occupied[..usize::from(profile.footprint)].contains(&false) {
+    if profile.footprint == 0 {
         warn(
             out,
-            "Profiles with gaps or no supported channels were skipped.",
+            "No physical DMX offsets were declared; the footprint is unknown.",
         );
-    } else {
-        out.profiles.push(profile);
+        return Ok(());
     }
+    if occupied[..usize::from(profile.footprint)].contains(&false) {
+        warn(
+            out,
+            "Unmapped gaps within the declared DMX footprint are reserved.",
+        );
+    }
+    if profile.channels.is_empty() && profile.pixels.is_empty() {
+        warn(
+            out,
+            "Patch-only mode: physical footprint retained; no supported visual channels.",
+        );
+    }
+    out.profiles.push(profile);
     Ok(())
 }
 
@@ -380,7 +508,7 @@ mod tests {
         sample(&format!(
             r#"<FixtureType name="Lamp" mode="Main">
           <Modules><Module index="0">{channels}</Module></Modules>
-          <Instances><Instance module_index="0"/></Instances></FixtureType>"#
+          <Instances><Instance index="0" module_index="0"/></Instances></FixtureType>"#
         ))
     }
 
@@ -395,18 +523,124 @@ mod tests {
         assert_eq!(p.footprint, 5);
         assert_eq!(p.channels["intensity"], 1);
         assert_eq!(p.channels["red"], 3);
-        assert_eq!(p.channels.len(), 2);
+        assert_eq!(p.channels["pan"], 5);
+        assert_eq!(p.channels.len(), 3);
         assert!(!show.warnings.is_empty());
+    }
+
+    #[test]
+    fn keeps_physical_footprint_for_nonvisual_and_sparse_modes() {
+        let show = profile(
+            r#"<ChannelType attribute="HAZE" coarse="1"/>
+            <ChannelType attribute="FAN" coarse="3"/>"#,
+        )
+        .unwrap();
+        assert_eq!(show.profiles.len(), 1);
+        assert_eq!(show.profiles[0].footprint, 3);
+        assert!(show.profiles[0].channels.is_empty());
+        let show = profile(r#"<ChannelType attribute="DIM" coarse="2"/>"#).unwrap();
+        assert_eq!(show.profiles[0].footprint, 2);
+        assert_eq!(show.profiles[0].channels["intensity"], 2);
+    }
+
+    #[test]
+    fn virtual_channels_do_not_consume_physical_slots() {
+        let show = profile(
+            r#"<ChannelType attribute="DIM"/>
+            <ChannelType attribute="PAN" coarse="1" fine="2"/>"#,
+        )
+        .unwrap();
+        assert_eq!(show.profiles[0].footprint, 2);
+        assert_eq!(show.profiles[0].channels["pan"], 1);
+        assert_eq!(show.profiles[0].channels["panFine"], 2);
+        assert!(profile("<ChannelType attribute='DIM'/>")
+            .unwrap()
+            .profiles
+            .is_empty());
+        assert!(profile("<ChannelType attribute='DIM' fine='2'/>").is_err());
+        assert!(
+            profile("<ChannelType attribute='DIM' coarse='1' break='2'/>")
+                .unwrap()
+                .profiles
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn expands_modules_and_instances_using_explicit_one_based_patch_offsets() {
+        let show = sample(
+            r#"<FixtureType name="Synthetic bar" mode="10ch">
+            <Modules>
+                <Module index="0"><ChannelType attribute="DIM" coarse="1"/>
+                    <ChannelType attribute="RESET" coarse="10"/></Module>
+                <Module index="1"><ChannelType attribute="COLORRGB1" coarse="1"><ChannelFunction physfrom="0" physto="1"/></ChannelType>
+                    <ChannelType attribute="COLORRGB2" coarse="2"><ChannelFunction physfrom="0" physto="1"/></ChannelType>
+                    <ChannelType attribute="DIM"/></Module>
+            </Modules>
+            <Instances><Instance index="0" module_index="0"/>
+                <Instance index="1" module_index="1" patch="2"/>
+                <Instance index="2" module_index="1" patch="4"/></Instances>
+            </FixtureType>"#,
+        )
+        .unwrap();
+        let mapped = &show.profiles[0];
+        assert_eq!(mapped.footprint, 10);
+        assert_eq!(mapped.channels["intensity"], 1);
+        assert_eq!(mapped.pixels.len(), 2);
+        assert_eq!(mapped.pixels[0]["red"], 2);
+        assert_eq!(mapped.pixels[1]["green"], 5);
+        let bad = sample(
+            r#"<FixtureType name="Synthetic" mode="Bad">
+            <Modules><Module index="0"><ChannelType attribute="DIM" coarse="1"/></Module></Modules>
+            <Instances><Instance index="0" module_index="0"/>
+                <Instance index="1" module_index="0" patch="1"/></Instances></FixtureType>"#,
+        );
+        assert_eq!(bad.err(), Some("Overlapping grandMA2 channel offsets."));
+        let unknown = sample(
+            r#"<FixtureType name="Synthetic" mode="Unknown">
+            <Modules><Module index="0"><ChannelType attribute="DIM" coarse="1"/></Module></Modules>
+            <Instances><Instance index="0" module_index="0"/>
+                <Instance index="1" module_index="0"/></Instances></FixtureType>"#,
+        )
+        .unwrap();
+        assert!(unknown.profiles.is_empty());
+    }
+
+    #[test]
+    fn keeps_pixel_zero_when_the_root_module_repeats_and_orders_by_instance() {
+        let instances = (0..25)
+            .rev()
+            .map(|index| {
+                format!(
+                    r#"<Instance index="{index}" module_index="0" patch="{}"/>"#,
+                    index * 4 + 1
+                )
+            })
+            .collect::<String>();
+        let cells = r#"<ChannelType attribute="DIM"/>
+            <ChannelType attribute="COLORRGB1" coarse="1"><ChannelFunction physfrom="0" physto="1"/></ChannelType>
+            <ChannelType attribute="COLORRGB2" coarse="2"><ChannelFunction physfrom="0" physto="1"/></ChannelType>
+            <ChannelType attribute="COLORRGB3" coarse="3"><ChannelFunction physfrom="0" physto="1"/></ChannelType>
+            <ChannelType attribute="COLORRGB5" coarse="4"><ChannelFunction physfrom="0" physto="1"/></ChannelType>"#;
+        let out = sample(&format!(
+            r#"<FixtureType name="Synthetic panel" mode="100ch">
+            <Modules><Module index="0">{cells}</Module></Modules>
+            <Instances>{instances}</Instances></FixtureType>"#
+        ))
+        .unwrap();
+        let profile = &out.profiles[0];
+        assert_eq!(profile.footprint, 100);
+        assert!(profile.channels.is_empty());
+        assert_eq!(profile.pixels.len(), 25);
+        assert_eq!(profile.pixels[0]["red"], 1);
+        assert_eq!(profile.pixels[24]["white"], 100);
     }
 
     #[test]
     fn rejects_ambiguous_offsets_and_unrelated_xml() {
         assert!(profile("<ChannelType attribute='DIM' coarse='0'/>").is_err());
         assert!(profile("<ChannelType attribute='DIM' coarse='1' fine='1'/>").is_err());
-        assert!(profile("<ChannelType attribute='DIM' coarse='2'/>")
-            .unwrap()
-            .profiles
-            .is_empty());
+
         let other = Document::parse("<MA major_vers='3'><Layers/></MA>").unwrap();
         assert!(parse(&other, &mut Show::default()).is_err());
     }

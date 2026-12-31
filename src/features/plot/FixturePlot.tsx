@@ -1,5 +1,6 @@
 import { DeviceDot, type PlotDevice } from "./DeviceDot";
 import { usePlotSelection } from "./usePlotSelection";
+import { useMarkerSizes } from "./useMarkerSizes";
 import { useRef } from "react";
 import type { Fixture } from "../../domain/fixtures";
 import type { OfflineNode } from "../../domain/offlineNodes";
@@ -16,6 +17,7 @@ type Props = LivePlot & {
 
 export function FixturePlot({ readOnly, fixtures, frames, selectedId, onSelect, onChange, library, nodes = [], devices = [], onMoveDevices }: Props) {
   const plane = useRef<HTMLDivElement>(null);
+  const sizes = useMarkerSizes();
   const markers = fixtureMarkers(fixtures, frames, library);
   const items = [
     ...markers.map(marker => ({ target: marker.fixture, marker, label: marker.label })),
@@ -54,6 +56,7 @@ export function FixturePlot({ readOnly, fixtures, frames, selectedId, onSelect, 
       <p>{readOnly ? "Read-only fixture positions · Select a marker to inspect levels." : items.length ? "Drag a box or Shift-click to select. Right-click to arrange."
         : "Add fixtures in the patch editor or choose File > Import to load a PDF plan."}</p>
       {!readOnly && items.length > 0 && <p>Save the project to keep grid positions.</p>}
+      {sizes.controls}
       <div className="plot-field" {...selection.field}>
         {selection.controls}
         <div className="plot-plane" ref={plane}>
@@ -68,7 +71,8 @@ export function FixturePlot({ readOnly, fixtures, frames, selectedId, onSelect, 
                 {...selection.marker(target.id, locked)}
                 aria-label={label}
                 title={label}
-                style={{ left: `${target.x}%`, top: `${target.y}%` }}
+                data-compact={sizes.markerProps(marker ? "fixture" : "device")["data-compact"]}
+                style={{ ...sizes.markerProps(marker ? "fixture" : "device").style, left: `${target.x}%`, top: `${target.y}%` }}
               >
                 {marker ? <FixtureLight marker={marker} /> : <DeviceDot name={target.name} detail={"detail" in target ? target.detail : undefined} />}
               </button>

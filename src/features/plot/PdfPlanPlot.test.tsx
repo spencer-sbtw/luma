@@ -33,6 +33,7 @@ vi.mock("pdfjs-dist", () => ({
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -151,4 +152,45 @@ it("renders without a frame callback and moves selected node dots on the PDF", a
   fireEvent.keyDown(dot, { key: "ArrowRight" });
   expect(onSelect).toHaveBeenCalledWith("truss");
   expect(changed).toHaveBeenCalledWith([{ ...node, x: 0.252 }]);
+});
+
+
+it("independently shrinks PDF fixture and node marks without changing locations at zoom", async () => {
+  const node = { ...placement, target: { kind: "device" as const, id: "rack" }, x: .75 };
+  const changed = vi.fn();
+  const select = vi.fn();
+  render(<PdfPlanPlot page={pageOne} placements={[placement, node]} onPlacementsChanged={changed}
+    onSelect={select} readOnly
+    labels={[{ target: placement.target, label: "Wash" }, { target: node.target, label: "Rack" }]}
+    assets={{ readPdf: async () => new Uint8Array([37, 80, 68, 70]) }} />);
+  const wash = await screen.findByRole("button", { name: "Wash" });
+  const rack = screen.getByRole("button", { name: "Rack" });
+  fireEvent.change(screen.getByRole("slider", { name: "Fixture size" }), { target: { value: "5" } });
+  fireEvent.change(screen.getByRole("slider", { name: "Node size" }), { target: { value: "12" } });
+  expect(wash.style.getPropertyValue("--plot-marker-size")).toBe("5px");
+  expect(rack.style.getPropertyValue("--plot-marker-size")).toBe("12px");
+  fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+  expect(wash.style.transform).toContain("scale(0.833333");
+  expect(wash.style.left).toBe("25%");
+  expect(rack.style.left).toBe("75%");
+  expect(wash.style.getPropertyValue("--plot-marker-size")).toBe("5px");
+  fireEvent.click(wash);
+  expect(select).toHaveBeenCalledWith(placement.target.id);
+  expect(changed).not.toHaveBeenCalled();
+});
+
+it("does not revive hidden fixture placements via fallback and preserves them during edits", async () => {
+  const hidden = { ...placement, target: { kind: "fixture" as const, id: "hidden" }, x: .6 };
+  const changed = vi.fn();
+  const visible = { id: placement.target.id, name: "Visible", profileId: "rgb", modeId: "rgb",
+    universe: 2, address: 2, x: 25, y: 40, rotationDeg: 45 };
+  const hiddenFixture = { ...visible, id: "hidden", name: "Hidden", hiddenFromPlot: true };
+  render(<PdfPlanPlot page={pageOne} placements={[placement, hidden]} fixtures={[visible, hiddenFixture]}
+    onPlacementsChanged={changed} assets={{ readPdf: async () => new Uint8Array([37, 80, 68, 70]) }} />);
+  const wash = await screen.findByRole("button", { name: /Visible/ });
+  expect(screen.queryByRole("button", { name: /Hidden|hidden/ })).toBeNull();
+  expect(wash.style.transform).toContain("rotate(90deg)");
+  expect(wash.querySelector<HTMLElement>(".plot-fixture-symbol")?.style.transform).toBe("rotate(45deg)");
+  fireEvent.keyDown(wash, { key: "ArrowRight" });
+  expect(changed).toHaveBeenCalledWith([{ ...placement, x: 0.252 }, hidden]);
 });

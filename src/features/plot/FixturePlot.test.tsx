@@ -5,7 +5,7 @@ import { staleMs } from "../../domain/frames";
 import { useState } from "react";
 import { FixturePlot } from "./FixturePlot";
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); localStorage.clear(); });
 
 const fixture = {
   id: "wash", name: "Front wash", profileId: "rgb", modeId: "rgb",
@@ -141,4 +141,52 @@ it("does not restore a former group when the inspector returns to its last item"
   fireEvent.click(screen.getByText("Deselect"));
   fireEvent.click(screen.getByText("Inspect rack"));
   expect(screen.queryByText("Arrange 2 selected")).toBeNull();
+});
+
+
+it("sizes fixture and node markers independently, retains selection and restores the view preference", () => {
+  const onSelect = vi.fn();
+  const props = { fixtures: [fixture], devices: [{ id: "node", name: "Rack", x: 10, y: 20 }],
+    onMoveDevices: vi.fn(), frames: [], selectedId: null, onChange: vi.fn(), onSelect };
+  const { unmount } = render(<FixturePlot {...props} />);
+  const front = screen.getByRole("button", { name: /Front wash/ });
+  const rack = screen.getByRole("button", { name: "Rack" });
+  fireEvent.change(screen.getByRole("slider", { name: "Fixture size" }), { target: { value: "4" } });
+  expect(front.style.getPropertyValue("--plot-marker-size")).toBe("4px");
+  expect(front.getAttribute("data-compact")).toBe("true");
+  expect(rack.style.getPropertyValue("--plot-marker-size")).toBe("26px");
+  fireEvent.change(screen.getByRole("slider", { name: "Node size" }), { target: { value: "44" } });
+  expect(rack.style.getPropertyValue("--plot-marker-size")).toBe("44px");
+  expect(front.style.left).toBe("95%");
+  fireEvent.click(front);
+  expect(onSelect).toHaveBeenCalledWith(fixture.id);
+  expect(props.onChange).not.toHaveBeenCalled();
+  expect(props.onMoveDevices).not.toHaveBeenCalled();
+  unmount();
+  render(<FixturePlot {...props} readOnly />);
+  expect(screen.getByRole("slider", { name: "Fixture size" })).toHaveProperty("value", "4");
+  expect(screen.getByRole("slider", { name: "Node size" })).toHaveProperty("value", "44");
+});
+
+it("clamps malformed stored marker sizes independently", () => {
+  localStorage.setItem("luma.plot.markerSizes.v1", JSON.stringify({ fixture: -50, device: "bad" }));
+  render(<MixedPlan />);
+  expect(screen.getByRole("slider", { name: "Fixture size" })).toHaveProperty("value", "4");
+  expect(screen.getByRole("slider", { name: "Node size" })).toHaveProperty("value", "26");
+});
+
+it("renders mapped pixel cells and approximate movement, rotating the symbol and hiding only requested fixtures", () => {
+  const mode = { id: "moving-pixels", name: "Moving pixels", footprint: 8,
+    channels: { pan: 1, tilt: 2 }, pixels: [{ red: 3, green: 4, blue: 5 }, { red: 6, green: 7, blue: 8 }] };
+  const visible = { ...fixture, profileId: "moving", modeId: mode.id, rotationDeg: 90 };
+  const hidden = { ...fixture, id: "hidden", name: "Hidden fixture", hiddenFromPlot: true };
+  const { container } = render(<FixturePlot fixtures={[visible, hidden]}
+    library={[{ id: "moving", name: "Moving", modes: [mode] }]}
+    frames={[{ universe: 2, ageMs: 0, slots: [0, 255, 0, 255, 0, 0, 0, 255, 0] }]}
+    selectedId={null} onSelect={vi.fn()} onChange={vi.fn()} />);
+  const mark = screen.getByRole("button", { name: /Front wash.*Approx. direction/ });
+  expect(screen.queryByRole("button", { name: /Hidden fixture/ })).toBeNull();
+  expect(mark.querySelector<HTMLElement>(".plot-fixture-symbol")?.style.transform).toBe("rotate(90deg)");
+  expect([...container.querySelectorAll<HTMLElement>(".plot-pixel")].map(pixel => pixel.style.background)).toEqual(["rgb(255, 0, 0)", "rgb(0, 255, 0)"]);
+  expect(mark.querySelector(".plot-direction circle")?.getAttribute("cx")).toBe("100");
 });

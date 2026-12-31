@@ -126,3 +126,44 @@ it("does not overwrite conflicting saved fixture profiles", () => {
   expect(result.profileCount).toBe(0);
   expect(result.warnings.join(" ")).toContain("saved definition was preserved");
 });
+
+it("patches a mode with a known physical footprint but no visual channels", () => {
+  const show: Show = {
+    profiles: [{ key: "ma2:Nonvisual Three", name: "Nonvisual", mode: "Three", footprint: 3, channels: {} }],
+    fixtures: [
+      { key: "ma2:fixture:1", name: "Machine", profile: "ma2:Nonvisual Three", mode: "", universe: 1, address: 1 },
+      { key: "ma2:fixture:2", name: "Overlap", profile: "ma2:Nonvisual Three", mode: "", universe: 1, address: 3 },
+    ],
+    warnings: [],
+  };
+  const result = importShow(showSchema.parse(show), []);
+  expect(result.profiles.find(profile => profile.id === "import:ma2:Nonvisual")?.modes[0]).toMatchObject({
+    footprint: 3, channels: {},
+  });
+  expect(result.fixtures.map(fixture => fixture.name)).toEqual(["Machine"]);
+  expect(result.warnings.join(" ")).toContain("overlaps");
+});
+
+it("enriches an existing profile with verified movement and pixel offsets without moving its fixture", () => {
+  const initial: Show = {
+    profiles: [{ key: "ma2:Cell Head", name: "Cell", mode: "Head", footprint: 8, channels: { intensity: 1 } }],
+    fixtures: [{ key: "ma2:fixture:1", name: "Head 1", profile: "ma2:Cell Head", mode: "", universe: 1, address: 10 }],
+    warnings: [],
+  };
+  const first = importShow(initial, []);
+  const enriched: Show = {
+    ...initial, fixtures: [],
+    profiles: [{ ...initial.profiles[0]!, channels: { intensity: 1, pan: 2, panFine: 3, tilt: 4 },
+      pixels: [{ red: 5, green: 6 }, { red: 7, green: 8 }] }],
+  };
+  const result = importShow(showSchema.parse(enriched), first.fixtures, first.profiles);
+  expect(result.profiles.find(p => p.name === "Cell")?.modes[0]).toMatchObject({
+    footprint: 8, channels: enriched.profiles[0]!.channels, pixels: enriched.profiles[0]!.pixels,
+  });
+  expect(result.fixtures).toEqual(first.fixtures);
+  expect(result.profileCount).toBe(1);
+  const conflict = importShow({ ...enriched, profiles: [{ ...enriched.profiles[0]!, channels: { intensity: 2 } }] },
+    result.fixtures, result.profiles);
+  expect(conflict.profiles).toEqual(result.profiles);
+  expect(conflict.warnings.join(" ")).toContain("preserved");
+});

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Visualise explicitly mapped fixture cells and movement from received sACN data; save per-fixture pan/tilt inversion, symbol rotation and floorplan visibility with the show. Add a searchable list of patched fixtures and raise PDF zoom to 2000%. No output controls or live configuration changes.
+
+- Add separate fixture and node marker-size sliders for grid and PDF plots, including compact markers and labels on selection or hover. Sizes are local view preferences; patch, plan coordinates, and zoom remain unchanged.
+
+- Keep valid MA2 modes with no visual attributes or gaps in physical offsets as patchable fixture profiles; expand explicit one-based multi-instance patch offsets into verified whole-fixture footprints; omit virtual attributes from footprint calculation and distinguish unsupported visualisation from an unlit fixture. Collapse detailed bulk-import reports by default; ambiguous physical breaks and unknown footprints still require review.
+
 - Bulk import MA2 fixture-type XML and GDTF files from a multi-select picker. Review per-file results, add definitions directly to an open patch preview, and preserve existing modes and patch selections.
 
 - Make patch-only grandMA2 XML imports reviewable even when no embedded fixture profiles are present: group fixture types, select exact modes from the project or offline Open Fixture Library, and map source universes in bulk. Preserve same-universe multi-instance patch starts only with a verified whole-fixture mode; leave ambiguous or unpatched entries unresolved.

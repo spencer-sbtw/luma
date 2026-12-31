@@ -42,6 +42,8 @@ fn attribute(channel: Node<'_, '_>) -> Option<&'static str> {
     }
     match attr {
         "Dimmer" => Some("intensity"),
+        "Pan" => Some("pan"),
+        "Tilt" => Some("tilt"),
         "ColorAdd_R" => Some("red"),
         "ColorAdd_G" => Some("green"),
         "ColorAdd_B" => Some("blue"),
@@ -70,7 +72,9 @@ fn read_mode(mode: Node<'_, '_>) -> Result<(Profile, bool), &'static str> {
         }
         // Physical slot order may differ from significance order. The first
         // offset is the coarse byte. Reserve all bytes, including unknowns.
+        let key = attribute(channel);
         let mut coarse = 0;
+        let mut fine = None;
         for (i, raw) in offsets.split(',').enumerate() {
             let raw = raw.trim();
             let slot = raw.parse::<u16>().map_err(|_| INVALID)?;
@@ -85,20 +89,25 @@ fn read_mode(mode: Node<'_, '_>) -> Result<(Profile, bool), &'static str> {
             profile.footprint = profile.footprint.max(slot);
             if i == 0 {
                 coarse = slot;
+            } else if i == 1 && matches!(key, Some("pan" | "tilt")) {
+                fine = Some(slot);
             } else {
                 partial = true;
             }
         }
-        if let Some(key) = attribute(channel) {
+        if let Some(key) = key {
             if profile.channels.insert(key.into(), coarse).is_some() {
                 return Err("Several channels control the same visual attribute.");
+            }
+            if let Some(fine) = fine {
+                profile.channels.insert(format!("{key}Fine"), fine);
             }
         } else {
             partial = true;
         }
     }
     if profile.channels.is_empty() {
-        return Err("No directly mapped dimmer or additive colour channels.");
+        return Err("No directly mapped dimmer, additive colour, pan or tilt channels.");
     }
     Ok((profile, partial))
 }
@@ -146,7 +155,7 @@ pub(super) fn parse(doc: &Document<'_>, key: &str, out: &mut Show) -> Result<(),
                 profile.mode = id.into();
                 profiles.push(profile);
                 if partial {
-                    warnings.push(format!("{label:.120} / {id:.120} uses only mapped coarse attributes. The full physical footprint is reserved."));
+                    warnings.push(format!("{label:.120} / {id:.120} uses only directly mapped attributes. The full physical footprint is reserved."));
                 }
             }
             Err(reason) => warnings.push(format!("Skipped {label:.120} / {id:.120}. {reason}")),
@@ -185,7 +194,8 @@ mod tests {
 
     #[test]
     fn maps_known_emitters_and_preserves_sparse_unknown_offsets() {
-        let mut channels = channel("8,2", "Dimmer") + &channel("512", "Pan");
+        let mut channels =
+            channel("8,2", "Dimmer") + &channel("512,1", "Pan") + &channel("10,11", "Tilt");
         for (i, suffix) in ["R", "G", "B", "W", "RY"].iter().enumerate() {
             channels += &channel(&(i + 3).to_string(), &format!("ColorAdd_{suffix}"));
         }
@@ -198,6 +208,10 @@ mod tests {
             assert_eq!(p.mode, "Wide");
             assert_eq!(p.footprint, 512);
             assert_eq!(p.channels["intensity"], 8);
+            assert_eq!(p.channels["pan"], 512);
+            assert_eq!(p.channels["panFine"], 1);
+            assert_eq!(p.channels["tilt"], 10);
+            assert_eq!(p.channels["tiltFine"], 11);
             for (i, name) in ["red", "green", "blue", "white", "amber"]
                 .iter()
                 .enumerate()
@@ -216,7 +230,7 @@ mod tests {
             channel("0", "Dimmer"),
             channel("513", "Dimmer"),
             channel("None", "Dimmer"),
-            channel("1", "Pan"),
+            channel("1", "Shutter1"),
             channel("1,1", "Dimmer"),
             channel("1,", "Dimmer"),
             dim.replace("Offset=", r#"DMXBreak="Overwrite" Offset="#),

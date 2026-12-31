@@ -14,7 +14,7 @@ export type PlotTransform = {
 };
 
 export const minimumZoom = 0.5;
-export const maximumZoom = 16;
+export const maximumZoom = 20;
 
 export function clampZoom(value: number) {
   return Math.max(minimumZoom, Math.min(maximumZoom, value));

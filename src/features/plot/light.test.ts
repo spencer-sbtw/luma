@@ -41,4 +41,28 @@ it("never presents stale, short or unsupported data as current light", () => {
   expect(projectLight(wash, 2, { ...frame, ageMs: staleMs })).toEqual({ state: "Stale" });
   expect(projectLight(wash, 3, frame)).toEqual({ state: "Partial" });
   expect(projectLight(undefined, 1, frame)).toEqual({ state: "Unsupported" });
+  expect(projectLight({ ...wash, channels: {} }, 1, frame)).toEqual({ state: "Unsupported" });
+});
+
+it("projects exact per-pixel channel offsets with the fixture master dimmer", () => {
+  const pixelMode: Mode = { ...wash, footprint: 9, channels: { intensity: 1 },
+    pixels: [{ red: 2, green: 3, blue: 4 }, { red: 5, green: 6, blue: 7, intensity: 8 }, {}] };
+  const result = projectLight(pixelMode, 2, { ...frame, slots: [99, 128, 255, 0, 0, 0, 0, 255, 128, 0] });
+  expect(result).toMatchObject({ state: "Current", pixels: [
+    { rgb: [128, 0, 0], percent: 50 }, { rgb: [0, 0, 64], percent: 25 }, null,
+  ] });
+  expect(projectLight(pixelMode, 2, { ...frame, ageMs: staleMs })).toEqual({ state: "Stale" });
+});
+
+it("uses mapped pan/tilt, fine slots and independent inversion without guessing an axis", () => {
+  const movement: Mode = { ...wash, footprint: 4, channels: { pan: 1, panFine: 2, tilt: 3 } };
+  const data = { ...frame, slots: [99, 128, 255, 64, 0] };
+  const result = projectLight(movement, 2, data, { panInvert: true, tiltInvert: false });
+  expect(result).toMatchObject({ state: "Current", colourUnsupported: true,
+    direction: { pan: 1 - 33023 / 65535, tilt: 64 / 255 } });
+  expect(projectLight({ ...movement, channels: { tilt: 3 } }, 2, data)).toMatchObject({
+    direction: { pan: undefined, tilt: 64 / 255 },
+  });
+  expect(projectLight({ ...movement, channels: { panFine: 2 } }, 2, data)).toEqual({ state: "Unsupported" });
+  expect(projectLight(movement, 3, data)).toEqual({ state: "Partial" });
 });

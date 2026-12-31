@@ -11,6 +11,7 @@ import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import type { PdfPlanPlotProps, PlacementV1 } from "./pdfPlanTypes";
 import { usePdfRaster } from "./usePdfRaster";
 import { usePlotSelection } from "./usePlotSelection";
+import { useMarkerSizes } from "./useMarkerSizes";
 import { clampZoom, maximumZoom, minimumZoom, screenToPlan } from "./planCoordinates";
 import "./plot.css";
 import { fixtureMarkers, FixtureLight, FixtureDetails } from "./FixtureLight";
@@ -48,6 +49,7 @@ export function PdfPlanPlot({
   onPageChange,
   onPlaceTarget, readOnly = false,
 }: PdfPlanPlotProps) {
+  const sizes = useMarkerSizes();
   const viewportRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const dragRef = useRef<DragState | null>(null);
@@ -134,10 +136,12 @@ export function PdfPlanPlot({
     canvasRef, setPageSize, setLoadState, setErrorMessage,
   });
 
-  const pagePlacements = useMemo(
+  const allPagePlacements = useMemo(
     () => placements.filter(item => item.pageId === page.id && isValidPlacement(item)),
     [page.id, placements],
   );
+  const hiddenIds = new Set(fixtures.filter(fixture => fixture.hiddenFromPlot).map(fixture => fixture.id));
+  const pagePlacements = allPagePlacements.filter(item => item.target.kind !== "fixture" || !hiddenIds.has(item.target.id));
   const labelsByTarget = useMemo(
     () => new Map(labels.map(item => [`${item.target.kind}:${item.target.id}`, item])),
     [labels],
@@ -156,7 +160,7 @@ export function PdfPlanPlot({
     commit(points) {
       if (readOnly) return;
       const moved = new Map(points.map(point => [point.id, point]));
-      onPlacementsChanged(pagePlacements.map(item => {
+      onPlacementsChanged(allPagePlacements.map(item => {
         const point = moved.get(item.target.id);
         return point ? { ...item, x: point.x, y: point.y } : item;
       }));
@@ -233,6 +237,7 @@ export function PdfPlanPlot({
           <button type="button" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}>Fit</button>
         </div>
       </div>
+      {sizes.controls}
       {!readOnly && onPlaceTarget && (
         <div className="pdf-place-controls" role="group" aria-label="Place a project item">
           <button type="button" aria-pressed={placeKind === "fixture"}
@@ -296,7 +301,9 @@ export function PdfPlanPlot({
                     type="button"
                     key={key}
                     className={`plot-marker pdf-placement ${placement.target.kind}`}
+                    data-compact={sizes.markerProps(placement.target.kind)["data-compact"]}
                     style={{
+                      ...sizes.markerProps(placement.target.kind).style,
                       left: `${placement.x * 100}%`,
                       top: `${placement.y * 100}%`,
                       transform: `translate(-50%, -50%) scale(${1 / zoom}) rotate(${placement.rotationDeg}deg)`,

@@ -16,6 +16,7 @@ import { MenuBar } from "./MenuBar";
 import { useInput } from "../features/input/useInput";
 import { SacnPreview, previewUniverseKey } from "../features/input/SacnPreview";
 import { PatchEditor } from "../features/patch/PatchEditor";
+import { PatchedFixtureList } from "../features/patch/PatchedFixtureList";
 import { FixturePlot } from "../features/plot/FixturePlot";
 import { ShowImportPanel } from "../features/imports/ShowImportPanel";
 import { OflPanel } from "../features/imports/OflPanel";
@@ -83,6 +84,10 @@ function projectEditorState(saved: ProjectV1) {
       universe: patchBreak.protocolAddress.universe,
       address: patchBreak.address,
       source: fixture.source,
+      hiddenFromPlot: fixture.hiddenFromPlot,
+      rotationDeg: fixture.rotationDeg,
+      panInvert: fixture.panInvert,
+      tiltInvert: fixture.tiltInvert,
       ...position,
     });
   }
@@ -149,10 +154,12 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
     onSelect(id);
   }, setProjectError);
 
+  const hiddenFixtureIds = new Set(project.fixtures.filter(fixture => fixture.hiddenFromPlot).map(fixture => fixture.id));
+  for (const fixture of fixtures) if (fixture.hiddenFromPlot) hiddenFixtureIds.add(fixture.id);
   const browserLayout: BrowserVenue = {
-    markers: fixtures.map(({ id, name, universe, address, x, y, profileId, modeId }) => {
+    markers: fixtures.map(({ id, name, universe, address, x, y, profileId, modeId, rotationDeg, panInvert, tiltInvert, hiddenFromPlot }) => {
       const mode = modeFor({ profileId, modeId }, library);
-      return { id, name, universe, address, x, y, channels: mode?.channels ?? {}, footprint: mode?.footprint ?? null };
+      return { id, name, universe, address, x, y, rotationDeg, panInvert, tiltInvert, hiddenFromPlot, channels: mode?.channels ?? {}, pixels: mode?.pixels, footprint: mode?.footprint ?? null };
     }),
     devices: nodes.plotted.map(({ id, name, x, y }) => ({ id, name, x, y, detail: null })),
     page: selectedPage,
@@ -186,6 +193,10 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
           channels: Object.fromEntries(
             Object.entries(mode.channels).filter((entry): entry is [string, number] => entry[1] !== undefined),
           ) as FixtureTypeV1["modes"][number]["channels"],
+          pixels: mode.pixels?.map(pixel => Object.fromEntries(
+            Object.entries(pixel).filter(([attribute, channel]) =>
+              ["intensity", "red", "green", "blue", "white", "amber"].includes(attribute) && channel !== undefined),
+          )),
         })),
       }));
       const savedById = new Map(current.fixtures.map(fixture => [fixture.id, fixture] as const));
@@ -209,6 +220,10 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
           modeId: fixture.modeId,
           patchBreaks: [patchBreak],
           source: fixture.source ?? old?.source,
+          hiddenFromPlot: fixture.hiddenFromPlot,
+          rotationDeg: fixture.rotationDeg,
+          panInvert: fixture.panInvert,
+          tiltInvert: fixture.tiltInvert,
           gridPosition: (selectedPage && old?.gridPosition) || {
             x: Math.max(0, Math.min(100, fixture.x)),
             y: Math.max(0, Math.min(100, fixture.y)),
@@ -251,6 +266,10 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
         placements,
       };
     });
+  }
+
+  function setFixtureVisibility(id: string, visible: boolean) {
+    changeFixtures(fixtures.map(fixture => fixture.id === id ? { ...fixture, hiddenFromPlot: !visible } : fixture));
   }
 
   function changeFixtures(next: Fixture[]) {
@@ -458,13 +477,13 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
 
   const placedTargets = new Set(project.placements.map(item => `${item.target.kind}:${item.target.id}`));
   const hasUnplaced = selectedPage && (
-    project.fixtures.some(f => !placedTargets.has(`fixture:${f.id}`)) ||
+    project.fixtures.some(f => !hiddenFixtureIds.has(f.id) && !placedTargets.has(`fixture:${f.id}`)) ||
     project.devices.some(d => !placedTargets.has(`device:${d.id}`))
   );
 
   function placeTarget(kind: "fixture" | "device", point: { x: number; y: number }, pageId: string) {
     const targetId = kind === "fixture"
-      ? project.fixtures.find(item => !placedTargets.has(`fixture:${item.id}`))?.id
+      ? project.fixtures.find(item => !hiddenFixtureIds.has(item.id) && !placedTargets.has(`fixture:${item.id}`))?.id
       : project.devices.find(item => !placedTargets.has(`device:${item.id}`))?.id;
     if (!targetId) {
       setProjectMessage(`There are no unplaced ${kind === "fixture" ? "fixtures" : "nodes"} to place.`);
@@ -602,7 +621,9 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
               onApply={nodes.apply} onNew={nodes.create} onSelect={selectMarker}
               onRemove={() => nodes.remove(new Set([selectedDevice.id]))} />}
             <div hidden={!!selectedDevice}>
-              <PatchEditor key={sceneProjectGeneration} {...editor} library={library} onDraftCount={setFixtureDraftCount} />
+              <PatchedFixtureList key={`fixture-list-${sceneProjectGeneration}`} fixtures={fixtures} library={library} selectedId={selectedId}
+                onSelect={selectMarker} onVisibility={setFixtureVisibility} />
+              <PatchEditor key={`patch-editor-${sceneProjectGeneration}`} {...editor} library={library} onDraftCount={setFixtureDraftCount} />
             </div>
             </div>
           </aside>

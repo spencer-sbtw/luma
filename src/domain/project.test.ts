@@ -94,3 +94,15 @@ it("retains offline grid coordinates and permits the same mode ID on different f
     ...project, devices: [{ ...project.devices[0], gridPosition: { x: -1, y: 0 } }],
   }).success).toBe(false);
 });
+
+it("round-trips optional fixture visual data and rejects out-of-range pixel slots and rotations", () => {
+  const mode = { id: "Pixel", name: "Pixel", footprint: 7, channels: { pan: 1, panFine: 2, tilt: 3 },
+    pixels: [{ red: 4, green: 5 }, { red: 6, green: 7 }] };
+  const fixture = { id: id("02"), name: "Fixture", typeId: "Head", modeId: "Pixel", patchBreaks: [],
+    gridPosition: { x: 23, y: 42 }, hiddenFromPlot: true, panInvert: true, tiltInvert: false, rotationDeg: 90 };
+  const project = { ...emptyProject, fixtureTypes: [{ id: "Head", name: "Head", modes: [mode] }], fixtures: [fixture] };
+  expect(projectV1Schema.parse(project)).toEqual(project);
+  expect(projectV1Schema.safeParse({ ...project, fixtures: [{ ...fixture, rotationDeg: 360 }] }).success).toBe(false);
+  expect(projectV1Schema.safeParse({ ...project, fixtureTypes: [{ ...project.fixtureTypes[0], modes: [{ ...mode, pixels: [{ red: 8 }] }] }] }).success).toBe(false);
+  expect(projectV1Schema.safeParse({ ...project, fixtureTypes: [{ ...project.fixtureTypes[0], modes: [{ ...mode, pixels: [{ pan: 1 }] }] }] }).success).toBe(false);
+});

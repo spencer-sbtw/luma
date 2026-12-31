@@ -109,6 +109,7 @@ fn large_fixture_projects_round_trip_without_truncation() {
             name: "Dimmer".into(),
             footprint: 1,
             channels: HashMap::new(),
+            pixels: vec![],
         }],
     });
     for index in 0..crate::MAX_FIXTURES {
@@ -120,6 +121,10 @@ fn large_fixture_projects_round_trip_without_truncation() {
             patch_breaks: vec![],
             grid_position: None,
             source: None,
+            pan_invert: None,
+            tilt_invert: None,
+            rotation_deg: None,
+            hidden_from_plot: None,
         });
     }
     let dir = temp_dir("large-fixture-bundle");
@@ -379,6 +384,7 @@ fn grid_patch_profiles_and_offline_ip_round_trip_without_pdf() {
                 name: "Standard".into(),
                 footprint: 1,
                 channels: [(FixtureAttributeV1::Intensity, 1)].into(),
+                pixels: vec![],
             }],
         });
     }
@@ -391,12 +397,22 @@ fn grid_patch_profiles_and_offline_ip_round_trip_without_pdf() {
             id: id(3),
             break_number: 1,
             address: 4,
-            footprint: 1,
+            footprint: 4,
             protocol_address: ProtocolAddressV1::Sacn { universe: 7 },
         }],
         grid_position: Some(GridPositionV1 { x: 10.25, y: 32.5 }),
         source: Some("fixture-import-key".into()),
+        pan_invert: Some(true),
+        tilt_invert: Some(false),
+        rotation_deg: Some(90.5),
+        hidden_from_plot: Some(true),
     });
+    project.fixture_types[0].modes[0].footprint = 4;
+    project.fixture_types[0].modes[0]
+        .channels
+        .insert(FixtureAttributeV1::PanFine, 2);
+    project.fixture_types[0].modes[0].pixels =
+        vec![[(FixtureAttributeV1::Red, 3), (FixtureAttributeV1::Blue, 4)].into()];
     project.devices.push(DeviceV1 {
         id: id(4),
         name: "Rack".into(),
@@ -413,6 +429,15 @@ fn grid_patch_profiles_and_offline_ip_round_trip_without_pdf() {
     store.save_to(&path, &project, true).unwrap();
     assert_eq!(ProjectStore::default().open(&path).unwrap(), project);
     let mut invalid = project.clone();
+    invalid.fixtures[0].rotation_deg = Some(360.0);
+    assert!(store.save_to(&path, &invalid, true).is_err());
+    invalid = project.clone();
+    invalid.fixture_types[0].modes[0].pixels[0].insert(FixtureAttributeV1::Pan, 1);
+    assert!(store.save_to(&path, &invalid, true).is_err());
+    invalid = project.clone();
+    invalid.fixture_types[0].modes[0].pixels[0].insert(FixtureAttributeV1::Red, 5);
+    assert!(store.save_to(&path, &invalid, true).is_err());
+    invalid = project.clone();
     invalid.fixtures[0].grid_position.as_mut().unwrap().x = 101.0;
     assert!(store.save_to(&path, &invalid, true).is_err());
     assert_eq!(ProjectStore::default().open(&path).unwrap(), project);

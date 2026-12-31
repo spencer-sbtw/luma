@@ -9,7 +9,7 @@ use crate::scenes::{SceneLibrary, Scenes};
 use serde::{de, Deserializer};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     io::Read,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -89,8 +89,8 @@ pub struct PlanPageV1 {
     pub page_index: u16,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[serde(rename_all = "camelCase")]
 pub enum FixtureAttributeV1 {
     Intensity,
     Red,
@@ -98,6 +98,10 @@ pub enum FixtureAttributeV1 {
     Blue,
     White,
     Amber,
+    Pan,
+    Tilt,
+    PanFine,
+    TiltFine,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -107,6 +111,8 @@ pub struct FixtureModeV1 {
     pub name: String,
     pub footprint: u16,
     pub channels: HashMap<FixtureAttributeV1, u16>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pixels: Vec<BTreeMap<FixtureAttributeV1, u16>>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -154,6 +160,30 @@ pub struct FixtureV1 {
         skip_serializing_if = "Option::is_none"
     )]
     pub source: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_non_null_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub pan_invert: Option<bool>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_non_null_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub tilt_invert: Option<bool>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_non_null_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub rotation_deg: Option<f64>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_non_null_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub hidden_from_plot: Option<bool>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]

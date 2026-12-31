@@ -28,14 +28,24 @@ export const planPageV1Schema = z.strictObject({
 });
 
 export const fixtureAttributeV1Schema = z.enum([
-  "intensity", "red", "green", "blue", "white", "amber",
+  "intensity", "red", "green", "blue", "white", "amber", "pan", "tilt", "panFine", "tiltFine",
 ]);
+
+export const pixelAttributeV1Schema = z.enum(["intensity", "red", "green", "blue", "white", "amber"]);
+export const fixturePixelsSchema = z.array(z.partialRecord(pixelAttributeV1Schema, z.int().min(1).max(512))).max(512);
+export const fixtureVisualFields = {
+  panInvert: z.boolean().optional(),
+  tiltInvert: z.boolean().optional(),
+  rotationDeg: z.number().finite().min(0).lt(360).optional(),
+  hiddenFromPlot: z.boolean().optional(),
+};
 
 export const fixtureModeV1Schema = z.strictObject({
   id: boundedText(512).min(1).regex(/\S/),
   name,
   footprint: z.number().int().min(1).max(512),
   channels: z.partialRecord(fixtureAttributeV1Schema, z.number().int().min(1).max(512)),
+  pixels: fixturePixelsSchema.optional(),
 });
 
 export const fixtureTypeV1Schema = z.strictObject({
@@ -67,6 +77,7 @@ export const fixtureV1Schema = z.strictObject({
   typeId: boundedText(512).min(1).regex(/\S/),
   modeId: boundedText(512).min(1).regex(/\S/),
   patchBreaks: z.array(patchBreakV1Schema).max(32),
+  ...fixtureVisualFields,
   gridPosition: gridPosition.optional(),
   source: boundedText(512).min(1).regex(/\S/).optional(),
 });
@@ -164,6 +175,11 @@ export const projectV1Schema = z.strictObject(projectShape).superRefine((project
           ctx.addIssue({ code: "custom", path: ["fixtureTypes", ti, "modes", mi, "channels", attribute], message: "Channel slot exceeds mode footprint" });
         }
       }
+      mode.pixels?.forEach((pixel, pi) => {
+        for (const [attribute, slot] of Object.entries(pixel)) {
+          if (slot > mode.footprint) ctx.addIssue({ code: "custom", path: ["fixtureTypes", ti, "modes", mi, "pixels", pi, attribute], message: "Pixel slot exceeds mode footprint" });
+        }
+      });
     });
     modesByType.set(type.id, typeModes);
   });

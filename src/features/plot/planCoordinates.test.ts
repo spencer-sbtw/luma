@@ -43,6 +43,7 @@ describe("canonical PDF page coordinates", () => {
     })).toBeNull();
     expect(clampZoom(0.01)).toBe(0.5);
     expect(clampZoom(8)).toBe(8);
-    expect(clampZoom(100)).toBe(16);
+    expect(clampZoom(20)).toBe(20);
+    expect(clampZoom(100)).toBe(20);
   });
 });
