@@ -216,7 +216,7 @@ export function PdfPlanPlot({
       <div className="pdf-plan-heading">
         <div>
           <h2>Venue plan <span>{pagePlacements.length}</span></h2>
-          <p>Drag to pan · Shift-drag to select · Right-click to arrange</p>
+          <p>Left-drag to pan · Right-drag to select · Right-click to arrange</p>
         </div>
         <div className="pdf-plan-controls" aria-label="Plan controls">
           {pages && onPageChange && pageOrder.length > 1 && (
@@ -253,8 +253,8 @@ export function PdfPlanPlot({
         {...selection.field}
         onWheel={handleWheel}
         onPointerDown={event => {
-          if (placeKind && !layoutLocked) placeAtPointer(event);
-          else if (event.shiftKey || event.ctrlKey || event.metaKey) selection.field.onPointerDown?.(event);
+          if (event.button === 2) selection.field.onPointerDown?.(event);
+          else if (event.button === 0 && placeKind && !layoutLocked) placeAtPointer(event);
           else beginPan(event);
         }}
         onPointerMove={event => {

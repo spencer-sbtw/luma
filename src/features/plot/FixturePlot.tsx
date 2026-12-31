@@ -73,8 +73,7 @@ export function FixturePlot({ readOnly, layoutLocked, onResizeMarkers, fixtures,
     zoomAt(zoom * (event.deltaY < 0 ? 1.12 : 1 / 1.12), event.clientX, event.clientY);
   }
   function pointerDown(event: PointerEvent<HTMLDivElement>) {
-    const additive = event.shiftKey || event.ctrlKey || event.metaKey;
-    if (event.isPrimary && (event.button === 1 || event.button === 0 && (event.altKey || !additive && zoom !== 1))) {
+    if (event.isPrimary && (event.button === 0 || event.button === 1)) {
       event.preventDefault();
       event.currentTarget.setPointerCapture(event.pointerId);
       panDrag.current = { pointer: event.pointerId, ...pan, clientX: event.clientX, clientY: event.clientY };
@@ -103,7 +102,7 @@ export function FixturePlot({ readOnly, layoutLocked, onResizeMarkers, fixtures,
         </div>
       </div>
       {nodes.length > 0 && <NodeSummary nodes={nodes} />}
-      <p>{readOnly ? "Read-only fixture positions · Select a marker to inspect levels." : items.length ? "Scroll to zoom; drag to pan when zoomed. Shift-drag or Shift-click to select; use handles to resize."
+      <p>{readOnly ? "Read-only fixture positions · Select a marker to inspect levels." : items.length ? "Scroll to zoom. Left-drag to pan; right-drag to box-select; right-click for menu. Shift-click adds selection."
         : "Add fixtures in the patch editor or choose File > Import to load a PDF plan."}</p>
       {!readOnly && items.length > 0 && <p>Save the project to keep grid positions.</p>}
 

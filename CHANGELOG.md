@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Use eight circular selection handles on grid and PDF plots, left-drag to pan, right-drag to box-select, and stationary right-click to open the arrangement menu.
+
 - Fix browser plot updates for richer fixture markers, raise the receive-only monitoring limit to 512 universes, and reduce repeated rendering and large-list overhead with cached projections and paged fixture lists.
 - Add pointer-anchored zoom up to 2000% on both grid and PDF plots, group stretch handles, and scroll-wheel sizing over selected fixtures or nodes. Individual marker sizes are saved in the show; layout lock prevents geometry changes without preventing navigation or selection.
 - Centralize receive mode/interface, explicit output interface, destination and priority in Network settings. Network settings never arm output. Protect layout unlocking, node configuration and desktop fixture highlight with a user-configured local PIN.

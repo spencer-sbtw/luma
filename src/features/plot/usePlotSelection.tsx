@@ -4,7 +4,7 @@ import { ArrangeMenu, type MenuAnchor } from "./ArrangeMenu";
 
 type Point = { x: number; y: number };
 type Gesture = {
-  pointer: number; start: Point; bounds: DOMRect; initial: PointItem[]; box: boolean; resize?: ResizeHandle;
+  pointer: number; start: Point; bounds: DOMRect; initial: PointItem[]; box: boolean; resize?: ResizeHandle; moved?: boolean; last?: Point; trigger: HTMLElement;
 };
 type Options = {
   items: PointItem[];
@@ -28,6 +28,7 @@ export function usePlotSelection({ items, surface, active, select, commit, step,
   const [anchor, setAnchor] = useState<MenuAnchor | null>(null);
   const [box, setBox] = useState<{ start: Point; end: Point } | null>(null);
   const gesture = useRef<Gesture | null>(null);
+  const suppressContext = useRef(false);
   const [preview, setPreview] = useState<PointItem[] | null>(null);
   const lastSelection = useRef<string | null>(null);
   const dismiss = useCallback(() => setAnchor(null), []);
@@ -70,7 +71,7 @@ export function usePlotSelection({ items, surface, active, select, commit, step,
     if (!bounds || !bounds.width || !bounds.height) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     gesture.current = { initial, pointer: event.pointerId, bounds, box: rectangle, resize,
-      start: { x: event.clientX, y: event.clientY } };
+      start: { x: event.clientX, y: event.clientY }, trigger: event.currentTarget };
   }
 
   function move(event: PointerEvent<HTMLElement>) {
@@ -79,6 +80,11 @@ export function usePlotSelection({ items, surface, active, select, commit, step,
     if (layoutLocked && !drag.box) { cancel(); return; }
     event.stopPropagation();
     const { start, bounds } = drag;
+    drag.last = { x: event.clientX, y: event.clientY };
+    if (drag.box) {
+      drag.moved ||= Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 3;
+      if (!drag.moved) return;
+    }
     const dx = (event.clientX - start.x) / bounds.width;
     const dy = (event.clientY - start.y) / bounds.height;
     if (drag.resize) {
@@ -109,8 +115,19 @@ export function usePlotSelection({ items, surface, active, select, commit, step,
         (event.clientX - drag.start.x) / drag.bounds.width, (event.clientY - drag.start.y) / drag.bounds.height);
       if (resized.some((point, i) => point.x !== drag.initial[i]?.x || point.y !== drag.initial[i]?.y)) commit(resized);
     } else if (drag.box) {
-      const matches = box ? inBox(items, box.start, box.end) : [];
-      choose([...new Set([...drag.initial, ...matches].map(item => item.id))]);
+      event.preventDefault();
+      event.stopPropagation();
+      suppressContext.current = true;
+      // The native contextmenu may arrive before or after pointerup. Handle mouse
+      // right-click at release, never allow a drag to open an arrangement menu.
+      const end = drag.last ?? { x: event.clientX, y: event.clientY };
+      if (drag.moved || Math.hypot(end.x - drag.start.x, end.y - drag.start.y) >= 3) {
+        const normalize = (p: Point) => ({ x: (p.x - drag.bounds.left) / drag.bounds.width, y: (p.y - drag.bounds.top) / drag.bounds.height });
+        const matches = inBox(items, normalize(drag.start), normalize(end));
+        choose([...new Set([...drag.initial, ...matches].map(item => item.id))]);
+      } else if (!layoutLocked && selected.length > 1) {
+        open(drag.trigger, drag.start.x, drag.start.y);
+      }
     }
     cancel();
   }
@@ -118,6 +135,14 @@ export function usePlotSelection({ items, surface, active, select, commit, step,
   function open(trigger: HTMLElement, x?: number, y?: number) {
     const bounds = trigger.getBoundingClientRect();
     setAnchor({ trigger, x: x ?? bounds.left, y: y ?? bounds.bottom });
+  }
+
+  function contextMenu(event: React.MouseEvent<HTMLElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (gesture.current?.box) return;
+    if (suppressContext.current) { suppressContext.current = false; return; }
+    if (!layoutLocked && !readOnly && selected.length > 1) open(event.currentTarget, event.clientX, event.clientY);
   }
 
   const handlers = { onPointerMove: move, onPointerUp: finish, onPointerCancel: cancel, onLostPointerCapture: cancel };
@@ -128,6 +153,7 @@ export function usePlotSelection({ items, surface, active, select, commit, step,
       ...handlers,
       "aria-pressed": pressed,
       onPointerDown(event) {
+        if (event.button === 2) return; // Right-drag is handled by the viewport.
         event.stopPropagation();
         if (locked || layoutLocked || event.button !== 0 || !event.isPrimary || additive(event)) return;
         if (!pressed) choose([id]);
@@ -139,15 +165,7 @@ export function usePlotSelection({ items, surface, active, select, commit, step,
         if (additive(event)) toggle(id);
         else if (!pressed || event.detail === 0) choose([id]);
       },
-      onContextMenu(event) {
-        if (locked || layoutLocked || !pressed || selected.length < 2) {
-          event.stopPropagation();
-          return;
-        }
-        event.preventDefault();
-        event.stopPropagation();
-        open(event.currentTarget, event.clientX, event.clientY);
-      },
+      onContextMenu: contextMenu,
       onKeyDown(event) {
         if (locked || layoutLocked) return;
         if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
@@ -169,14 +187,13 @@ export function usePlotSelection({ items, surface, active, select, commit, step,
     ...handlers,
     tabIndex: 0,
     onPointerDown(event) {
-      if (event.button !== 0 || !event.isPrimary) return;
+      if (event.button !== 2 || !event.isPrimary) return;
+      event.preventDefault();
+      dismiss();
+      suppressContext.current = false;
       begin(event, event.ctrlKey || event.metaKey ? selected : [], true);
     },
-    onContextMenu(event) {
-      if (layoutLocked || selected.length < 2) return;
-      event.preventDefault();
-      open(event.currentTarget, event.clientX, event.clientY);
-    },
+    onContextMenu: contextMenu,
     onKeyDown(event) {
       if (event.key === "Escape") { cancel(); choose([]); }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
@@ -200,20 +217,20 @@ export function usePlotSelection({ items, surface, active, select, commit, step,
         borderWidth: 1 / zoom,
       }}>
         {(Object.keys(handleLabels) as ResizeHandle[]).map(handle => {
-          // A degenerate axis has no existing spacing to stretch.
-          if ((handle.includes("e") || handle.includes("w")) && extent.width === 0 ||
-              (handle.includes("n") || handle.includes("s")) && extent.height === 0) return null;
+          // Keep all eight handles visible, even on a single row or column.
+          // A corner still stretches the non-degenerate axis.
           return <button key={handle} type="button" className={`plot-resize-handle resize-${handle}`}
             aria-label={`Resize selection ${handleLabels[handle]}`}
             style={{ transform: `translate(-50%, -50%) scale(${1 / zoom})` }}
             {...handlers}
             onPointerDown={event => {
+              if (event.button === 2) return;
               event.stopPropagation();
               if (event.isPrimary && event.button === 0) begin(event, selected, false, handle);
             }}
             onClick={event => event.stopPropagation()}
             onDoubleClick={event => event.stopPropagation()}
-            onContextMenu={event => { event.preventDefault(); event.stopPropagation(); }}
+            onContextMenu={contextMenu}
             onKeyDown={event => {
               const delta = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
               if (event.key === "Escape") { event.stopPropagation(); cancel(); return; }

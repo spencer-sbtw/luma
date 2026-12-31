@@ -344,7 +344,7 @@
   position: absolute;
   z-index: 6;
   box-sizing: border-box;
-  border-style: dashed;
+  border-style: solid;
   border-color: #51cfff;
   pointer-events: none;
 }
@@ -357,7 +357,7 @@
   min-height: 0;
   padding: 0;
   border: 1px solid #10202e;
-  border-radius: 2px;
+  border-radius: 50%;
   background: #73d7ff;
   touch-action: none;
 }

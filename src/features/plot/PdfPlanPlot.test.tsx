@@ -194,3 +194,33 @@ it("does not revive hidden fixture placements via fallback and preserves them du
   fireEvent.keyDown(wash, { key: "ArrowRight" });
   expect(changed).toHaveBeenCalledWith([{ ...placement, x: 0.252 }, hidden]);
 });
+
+
+it("right-drag selects, stationary right-click opens the menu, and left-drag pans a PDF", async () => {
+  const rack = { ...placement, target: { kind: "device" as const, id: "rack" }, x: .75, y: .4 };
+  const changed = vi.fn();
+  const { container } = render(<PdfPlanPlot page={pageOne} placements={[placement, rack]}
+    labels={[{ target: placement.target, label: "Wash" }, { target: rack.target, label: "Rack" }]}
+    onPlacementsChanged={changed} assets={{ readPdf: async () => new Uint8Array([37, 80, 68, 70]) }} />);
+  const wash = await screen.findByRole("button", { name: "Wash" });
+  const plane = container.querySelector<HTMLDivElement>(".pdf-plan-surface")!;
+  const field = container.querySelector<HTMLDivElement>(".pdf-plan-field")!;
+  vi.spyOn(plane, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 600, 400));
+  field.setPointerCapture = vi.fn();
+  fireEvent.pointerDown(wash, { button: 2, pointerId: 1, isPrimary: true, clientX: 100, clientY: 100 });
+  fireEvent.pointerMove(field, { pointerId: 1, clientX: 500, clientY: 200 });
+  fireEvent.pointerUp(field, { pointerId: 1, button: 2, clientX: 500, clientY: 200 });
+  expect(screen.getByText("Arrange 2 selected")).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: /^Resize selection/ })).toHaveLength(8);
+  fireEvent.contextMenu(field, { clientX: 500, clientY: 200 });
+  expect(screen.queryByRole("menu")).toBeNull();
+  fireEvent.pointerDown(field, { button: 2, pointerId: 2, isPrimary: true, clientX: 200, clientY: 150 });
+  fireEvent.pointerUp(field, { pointerId: 2, button: 2, clientX: 200, clientY: 150 });
+  expect(screen.getByRole("menu")).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+  fireEvent.pointerDown(field, { button: 0, pointerId: 3, isPrimary: true, clientX: 200, clientY: 150 });
+  fireEvent.pointerMove(field, { pointerId: 3, clientX: 230, clientY: 200 });
+  fireEvent.pointerUp(field, { pointerId: 3, button: 0, clientX: 230, clientY: 200 });
+  expect(plane.style.transform).toContain("translate3d(30px, 50px, 0)");
+  expect(changed).not.toHaveBeenCalled();
+});
