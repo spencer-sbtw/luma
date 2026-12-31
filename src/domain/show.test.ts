@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { newFixture, profiles } from "./fixtures";
-import { importShow, showSchema, type Show } from "./show";
+import { fixtureTypeKey, importShow, showSchema, type Show } from "./show";
 
 const gdtf: Show = {
   profiles: [
@@ -40,7 +40,7 @@ it("imports GDTF modes and only patched fixtures without inventing addresses", (
   expect(result.warnings.join(" ")).toContain("Unpatched");
 });
 
-it("resolves MA2 mode aliases and preserves unresolved profiles for review", () => {
+it("resolves MA2 mode aliases and leaves unresolved types in preview", () => {
   const result = importShow({
     profiles: [{
       key: "ma2:Lamp Main", name: "Lamp", mode: "Main", footprint: 2,
@@ -54,10 +54,31 @@ it("resolves MA2 mode aliases and preserves unresolved profiles for review", () 
   }, []);
   expect(result.fixtures.map(fixture => fixture.profileId)).toEqual([
     "import:ma2:Lamp",
-    "unresolved:ma2:Missing",
   ]);
   expect(result.fixtures[0]?.modeId).toBe("Main");
-  expect(result.warnings.join(" ")).toContain("unresolved fixture type or mode");
+  expect(result.warnings.join(" ")).toContain("needs a verified fixture type and mode");
+});
+
+it("maps a patch-only MA2 export by local type number, preserving correct mode footprints", () => {
+  const patch: Show = {
+    profiles: [], warnings: [],
+    fixtures: [
+      { key: "ma2:fixture:1", name: "A", profile: "ma2:Fixture", mode: "", typeNumber: 2, universe: 1, address: 1 },
+      { key: "ma2:fixture:2", name: "B", profile: "ma2:Fixture", mode: "", typeNumber: 2, universe: 1, address: 4 },
+      { key: "ma2:fixture:3", name: "C", profile: "ma2:Fixture", mode: "", typeNumber: 3, universe: 1, address: 7, patchSpan: 4 },
+      { key: "ma2:fixture:4", name: "D", profile: "ma2:Other", mode: "", universe: 1, address: 12 },
+    ],
+  };
+  const rgb = profiles.find(p => p.id === "rgb")!;
+  const selected = new Map([[fixtureTypeKey(patch.fixtures[0]!), { profile: rgb, modeId: "rgb" }],
+    [fixtureTypeKey(patch.fixtures[2]!), { profile: rgb, modeId: "rgb" }]]);
+  const result = importShow(patch, [], profiles, selected);
+  expect(result.fixtures.map(f => [f.name, f.address, f.modeId])).toEqual([["A", 1, "rgb"], ["B", 4, "rgb"]]);
+  expect(result.warnings.join(" ")).toContain("C needs a verified");
+  expect(result.warnings.join(" ")).toContain("D needs a verified");
+  selected.set(fixtureTypeKey(patch.fixtures[2]!), { profile: rgb, modeId: "irgb" });
+  const complete = importShow(patch, [], profiles, selected);
+  expect(complete.fixtures.map(f => [f.name, f.address, f.modeId])).toEqual([["A", 1, "rgb"], ["B", 4, "rgb"], ["C", 7, "irgb"]]);
 });
 
 it("uses MVR profile keys and fixture modes to resolve multi-mode GDTF profiles", () => {

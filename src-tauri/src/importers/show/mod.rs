@@ -30,6 +30,12 @@ pub struct Fixture {
     pub mode: String,
     pub universe: u32,
     pub address: u16,
+    /// MA2's show-local type number distinguishes same-named type records.
+    #[serde(rename = "typeNumber", skip_serializing_if = "Option::is_none")]
+    pub type_number: Option<u32>,
+    /// Minimum span covering all explicit same-universe subfixture starts, not a mode footprint.
+    #[serde(rename = "patchSpan", skip_serializing_if = "Option::is_none")]
+    pub patch_span: Option<u16>,
 }
 
 const LIMIT: &str = "Show exceeds import limits.";

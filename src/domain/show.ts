@@ -19,6 +19,8 @@ const fixtureSchema = z.object({
   mode: z.string().max(512),
   universe: z.number().int().min(0).max(0xffff_ffff),
   address: z.number().int().min(0).max(0xffff),
+  typeNumber: z.number().int().min(0).max(0xffff_ffff).optional(),
+  patchSpan: z.number().int().min(1).max(512).optional(),
 }).strict();
 
 export const showSchema = z.object({
@@ -28,6 +30,27 @@ export const showSchema = z.object({
 }).strict();
 
 export type Show = z.infer<typeof showSchema>;
+export type ShowFixture = Show["fixtures"][number];
+export type FixtureMapping = { profile: Profile; modeId: string };
+export type FixtureMappings = ReadonlyMap<string, FixtureMapping>;
+
+// Do not conflate different MA2 show-local type numbers or modes.
+export function fixtureTypeKey(fixture: ShowFixture) {
+  return JSON.stringify([fixture.profile, fixture.mode, fixture.typeNumber ?? null]);
+}
+
+export function embeddedMode(show: Show, fixture: ShowFixture) {
+  const candidates = show.profiles.filter(raw => raw.key === fixture.profile
+    && (!fixture.mode || (raw.mode || "default") === fixture.mode) && raw.footprint > 0);
+  return candidates.length === 1 ? candidates[0] : undefined;
+}
+
+export function chosenMode(show: Show, fixture: ShowFixture, mappings: FixtureMappings) {
+  const explicit = mappings.get(fixtureTypeKey(fixture));
+  if (explicit) return explicit.profile.modes.find(mode => mode.id === explicit.modeId);
+  // Multi-instance patch-only exports require a reviewed whole-fixture mode.
+  return fixture.patchSpan !== undefined ? undefined : embeddedMode(show, fixture);
+}
 
 const attributes: ReadonlySet<string> = new Set(["intensity", "red", "green", "blue", "white", "amber"]);
 type ImportedMode = { profileId: string; modeId: string };
@@ -53,11 +76,12 @@ export function importShow(
   show: Show,
   fixtures: readonly Fixture[],
   library: readonly Profile[] = defaults,
+  mappings: FixtureMappings = new Map(),
 ): ShowImportResult {
   const updatedLibrary = new Map(library.map(profile => [profile.id, profile] as const));
   const aliases = new Map<string, ImportedMode[]>();
   const warnings = [...show.warnings];
-  const profileCount = new Set(show.profiles.map(importedProfileId)).size;
+  const addedProfileIds = new Set(show.profiles.map(importedProfileId));
 
   for (const raw of show.profiles) {
     const profileId = importedProfileId(raw);
@@ -93,6 +117,21 @@ export function importShow(
     }
   }
 
+  // Only bring in the library modes actually used by the selected fixtures.
+  for (const raw of show.fixtures) {
+    const mapping = mappings.get(fixtureTypeKey(raw));
+    const selected = mapping?.profile.modes.find(mode => mode.id === mapping.modeId);
+    if (!mapping || !selected) continue;
+    const existing = updatedLibrary.get(mapping.profile.id);
+    if (existing?.modes.some(mode => mode.id === selected.id)) continue;
+    updatedLibrary.set(mapping.profile.id, {
+      ...mapping.profile,
+      name: existing?.name ?? mapping.profile.name,
+      modes: [...(existing?.modes ?? []), selected],
+    });
+    addedProfileIds.add(mapping.profile.id);
+  }
+
   const nextFixtures = [...fixtures];
   const knownIds = new Set(nextFixtures.map(fixture => fixture.id));
   const importedProfiles = [...updatedLibrary.values()];
@@ -116,15 +155,16 @@ export function importShow(
     const modeTargets = raw.mode
       ? targets.filter(candidate => candidate.modeId === raw.mode)
       : targets;
-    const target = modeTargets.length === 1 ? modeTargets[0] : undefined;
-    const profileId = target?.profileId ?? `unresolved:${raw.profile || "missing"}`;
-    const profile = importedProfiles.find(candidate => candidate.id === profileId);
-    const matchingMode = raw.mode
-      ? profile?.modes.find(candidate => candidate.id === raw.mode)
-      : undefined;
-    const modeId = raw.mode
-      ? matchingMode?.id ?? raw.mode
-      : target?.modeId ?? (profile?.modes.length === 1 ? profile.modes[0]!.id : "");
+    const manual = mappings.get(fixtureTypeKey(raw));
+    const target = manual
+      ? { profileId: manual.profile.id, modeId: manual.modeId }
+      : raw.patchSpan === undefined && modeTargets.length === 1 ? modeTargets[0] : undefined;
+    const mode = target && modeFor(target, importedProfiles);
+    if (!target || !mode || mode.footprint < (raw.patchSpan ?? 1)) {
+      warnings.push(`${raw.name || `Fixture ${index + 1}`} needs a verified fixture type and mode; it was left in preview.`);
+      continue;
+    }
+    const { profileId, modeId } = target;
     const existing = nextFixtures.find(fixture => raw.key && fixture.source === raw.key);
     if (existing) {
       warnings.push(`${raw.name || `Fixture ${index + 1}`} was already imported and was left unchanged.`);
@@ -149,19 +189,10 @@ export function importShow(
       warnings.push(`${candidate.name.slice(0, 64)} has a name longer than the session limit and was not added.`);
       continue;
     }
-    if (modeFor(candidate, importedProfiles)) {
-      const errors = validateFixture(candidate, nextFixtures, importedProfiles);
-      if (errors.length) {
-        warnings.push(`${candidate.name} was not added: ${errors.join(" ")}`);
-        continue;
-      }
-    } else if (nextFixtures.some(other =>
-      other.universe === candidate.universe && other.address === candidate.address
-    )) {
-      warnings.push(`${candidate.name} has an unresolved profile and conflicts at its patch start address; it was not added.`);
+    const errors = validateFixture(candidate, nextFixtures, importedProfiles);
+    if (errors.length) {
+      warnings.push(`${candidate.name} was not added: ${errors.join(" ")}`);
       continue;
-    } else {
-      warnings.push(`${candidate.name} was imported with an unresolved fixture type or mode. Review it in Fixture patch.`);
     }
     nextFixtures.push(candidate);
     knownIds.add(id);
@@ -171,7 +202,7 @@ export function importShow(
   return {
     profiles: importedProfiles,
     fixtures: nextFixtures,
-    profileCount,
+    profileCount: addedProfileIds.size,
     fixtureCount,
     warnings: [...new Set(warnings)],
   };

@@ -28,7 +28,9 @@ it("accepts a 505-fixture show and keeps the cap aligned across all frontend bou
     })),
   });
   expect(contract.$defs.project.properties.fixtures.maxItems).toBe(maxFixtures);
-  expect(importShow(showSchema.parse(show(505)), []).fixtures).toHaveLength(505);
+  const imported = importShow(showSchema.parse(show(505)), []).fixtures;
+  expect(imported).toHaveLength(505);
+  expect(imported.every(({x, y}) => x >= 0 && x <= 100 && y >= 0 && y <= 100)).toBe(true);
   for (const count of [505, maxFixtures]) {
     expect(showSchema.safeParse(show(count)).success).toBe(true);
     expect(browserVenueSchema.safeParse(venue(count)).success).toBe(true);

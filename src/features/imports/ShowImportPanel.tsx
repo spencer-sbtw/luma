@@ -1,12 +1,14 @@
 import { useState } from "react";
-import type { Show } from "../../domain/show";
-import { maxUniverse } from "../../domain/fixtures";
+import { chosenMode, embeddedMode, fixtureTypeKey, type FixtureMapping, type FixtureMappings, type Show } from "../../domain/show";
+import { maxUniverse, profiles, type Profile } from "../../domain/fixtures";
+import { OflPanel } from "./OflPanel";
 import "./imports.css";
 
 type Props = {
   choose: () => Promise<Show | null>;
   onOpenPatch?: () => void;
-  onImport: (show: Show, selectedFixtures: ReadonlySet<number>) => {
+  library?: readonly Profile[];
+  onImport: (show: Show, selectedFixtures: ReadonlySet<number>, mappings?: FixtureMappings) => {
     profileCount: number;
     fixtureCount: number;
     warnings: string[];
@@ -40,10 +42,12 @@ function importError(cause: unknown) {
     : "Could not read that file. Choose a supported MA2 XML, MVR, or GDTF file under 64 MiB.";
 }
 
-export function ShowImportPanel({ choose, onImport, onOpenPatch }: Props) {
+export function ShowImportPanel({ choose, onImport, onOpenPatch, library = profiles }: Props) {
   const [preview, setPreview] = useState<Show | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [universeMap, setUniverseMap] = useState<Map<number, string>>(new Map());
+  const [mappings, setMappings] = useState<Map<string, FixtureMapping>>(new Map());
+  const [browseGroup, setBrowseGroup] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -59,8 +63,10 @@ export function ShowImportPanel({ choose, onImport, onOpenPatch }: Props) {
       if (result) {
         setPreview(result);
         setSelected(new Set());
+        setMappings(new Map());
+        setBrowseGroup(null);
         setUniverseMap(new Map(result.fixtures.flatMap(fixture =>
-          fixture.universe > 0 ? [[fixture.universe, ""] as const] : []
+          fixture.universe > 0 && fixture.address > 0 ? [[fixture.universe, ""] as const] : []
         )));
       } else {
         setMessage("File selection cancelled.");
@@ -72,6 +78,54 @@ export function ShowImportPanel({ choose, onImport, onOpenPatch }: Props) {
     }
   }
 
+  const groups = new Map<string, { fixture: Show["fixtures"][number]; count: number; span: number }>();
+  for (const fixture of preview?.fixtures ?? []) {
+    if (!fixture.universe || !fixture.address || (fixture.patchSpan === undefined && preview && embeddedMode(preview, fixture))) continue;
+    const key = fixtureTypeKey(fixture);
+    const previous = groups.get(key);
+    groups.set(key, { fixture, count: (previous?.count ?? 0) + 1,
+      span: Math.max(previous?.span ?? 1, fixture.patchSpan ?? 1) });
+  }
+
+  const choices = new Map<string, FixtureMapping>();
+  for (const profile of library) {
+    for (const mode of profile.modes) choices.set(JSON.stringify([profile.id, mode.id]), { profile, modeId: mode.id });
+  }
+  // A catalogue mode selected for one type may be reused for another.
+  for (const mapping of mappings.values()) {
+    const key = JSON.stringify([mapping.profile.id, mapping.modeId]);
+    if (!choices.has(key)) choices.set(key, mapping);
+  }
+
+  function setMapping(key: string, mapping?: FixtureMapping) {
+    setMappings(current => {
+      const next = new Map(current);
+      if (mapping) next.set(key, mapping);
+      else next.delete(key);
+      return next;
+    });
+    setSelected(current => new Set([...current].filter(index =>
+      preview && fixtureTypeKey(preview.fixtures[index]!) !== key
+    )));
+  }
+
+  function mapUniverse(source: number, value: string) {
+    setUniverseMap(current => new Map(current).set(source, value));
+    const mapped = Number(value);
+    if (!Number.isInteger(mapped) || mapped < 1 || mapped > maxUniverse) {
+      setSelected(current => new Set([...current].filter(index => preview?.fixtures[index]?.universe !== source)));
+    }
+  }
+
+  function canImport(fixture: Show["fixtures"][number]) {
+    if (!preview || fixture.universe < 1 || fixture.address < 1 || fixture.address > 512) return false;
+    const mapped = Number(universeMap.get(fixture.universe));
+    const mode = chosenMode(preview, fixture, mappings);
+    return Number.isInteger(mapped) && mapped >= 1 && mapped <= maxUniverse &&
+      !!mode && mode.footprint >= (fixture.patchSpan ?? 1) && fixture.address + mode.footprint - 1 <= 512;
+  }
+  const eligible = preview?.fixtures.flatMap((fixture, index) => canImport(fixture) ? [index] : []) ?? [];
+
   function apply() {
     if (!preview) return;
     try {
@@ -82,7 +136,8 @@ export function ShowImportPanel({ choose, onImport, onOpenPatch }: Props) {
           universe: Number(universeMap.get(fixture.universe)) || fixture.universe,
         })),
       };
-      const result = onImport(mapped, selected);
+      const confirmed = new Set([...selected].filter(index => canImport(preview.fixtures[index]!)));
+      const result = mappings.size ? onImport(mapped, confirmed, mappings) : onImport(mapped, confirmed);
       setPreview(null);
       const profileOnly = result.profileCount > 0 && result.fixtureCount === 0;
       setImportedProfileOnly(profileOnly);
@@ -109,12 +164,70 @@ export function ShowImportPanel({ choose, onImport, onOpenPatch }: Props) {
         <div>
           <h3>Import preview</h3>
           {preview.profiles.length > 0 && preview.fixtures.length === 0 && <p>This file contains fixture profiles, not patched instances. Import the profiles first, then choose a universe and address in Fixture patch.</p>}
+          {preview.profiles.length === 0 && preview.fixtures.length > 0 && <p>This is a patch-only export, not a fixture profile file. Match its fixture types to library modes below; no channel layout is inferred.</p>}
           <p>{preview.profiles.length} fixture type mode(s) · {preview.fixtures.length} fixture(s)</p>
           {preview.warnings.map((warning, index) =>
             <p className="warning" key={index}>{warning}</p>
           )}
-          {preview.fixtures.some(fixture => fixture.universe > 0) &&
-            <p>Source universes are not assumed to be sACN. Map each patched source universe to an sACN universe before selecting its fixtures.</p>}
+          {universeMap.size > 0 && <>
+            <h4>Universe mapping</h4>
+            <p>Map each source universe to sACN. If your console uses the same numbering, confirm that with one click.</p>
+            <button type="button" className="secondary" onClick={() => {
+              setUniverseMap(new Map([...universeMap.keys()].map(source => [source, source <= maxUniverse ? String(source) : ""])));
+            }}>Use source universe numbers</button>
+            <div className="universe-mapping">
+              {[...universeMap.keys()].sort((a, b) => a - b).map(source => <label key={source}>
+                Source U{source} to sACN
+                <input type="number" inputMode="numeric" min={1} max={maxUniverse}
+                  aria-label={`sACN universe for source U${source}`} value={universeMap.get(source) ?? ""}
+                  onChange={event => mapUniverse(source, event.target.value)} />
+              </label>)}
+            </div>
+          </>}
+          {groups.size > 0 && <>
+            <h4>Fixture type mapping</h4>
+            <p>Choose the exact fixture and DMX mode once per source type. Unmapped types remain in preview.
+              Multi-instance fixtures require a whole-fixture mode, not a single cell.</p>
+            <p>{[...groups.keys()].filter(key => mappings.has(key)).length} of {groups.size} source types mapped.</p>
+            <div className="fixture-mappings">
+              {[...groups].map(([key, group]) => {
+                const title = (group.fixture.typeNumber === undefined ? "" : `#${group.fixture.typeNumber} `) +
+                  (group.fixture.profile.replace(/^ma2:/, "") || "Unknown type") +
+                  (group.fixture.mode ? ` / ${group.fixture.mode}` : "");
+                const mapping = mappings.get(key);
+                const selectedMode = mapping?.profile.modes.find(mode => mode.id === mapping.modeId);
+                const value = mapping ? JSON.stringify([mapping.profile.id, mapping.modeId]) : "";
+                return <div className="fixture-mapping" key={key}>
+                  <strong>{title}</strong> <span>({group.count} fixtures{group.span > 1 ? `, minimum span ${group.span} slots` : ""})</span>
+                  <label>Fixture mode for {title}
+                    <select value={value} aria-label={`Fixture mode for ${title}`} onChange={event => setMapping(key, choices.get(event.target.value))}>
+                      <option value="">Unmapped — choose a library mode</option>
+                      {[...choices].map(([id, item]) => {
+                        const mode = item.profile.modes.find(mode => mode.id === item.modeId)!;
+                        return <option key={id} value={id} disabled={mode.footprint < group.span}>
+                          {item.profile.name} / {mode.name} ({mode.footprint} slots)
+                        </option>;
+                      })}
+                    </select>
+                  </label>
+                  <button className="secondary" type="button" onClick={() => setBrowseGroup(browseGroup === key ? null : key)}>
+                    {browseGroup === key ? "Close catalogue" : "Browse Open Fixture Library"}
+                  </button>
+                  {selectedMode && selectedMode.footprint < group.span && <p className="warning">This mode is too short to cover every subfixture start.</p>}
+                  {browseGroup === key && <OflPanel actionLabel="Use mode for this type" addProfile={profile => {
+                    const first = profile.modes[0];
+                    if (!first) return "Choose a mode first.";
+                    const mapping = choices.get(JSON.stringify([profile.id, first.id])) ?? { profile, modeId: first.id };
+                    const mode = mapping.profile.modes.find(item => item.id === mapping.modeId);
+                    if (!mode || mode.footprint < group.span) return `Choose a whole-fixture mode covering at least ${group.span} slots.`;
+                    setMapping(key, mapping);
+                    setBrowseGroup(null);
+                    return "Mode selected.";
+                  }} />}
+                </div>;
+              })}
+            </div>
+          </>}
           {preview.profiles.length > 0 && (
             <>
               <h4>Fixture types</h4>
@@ -134,13 +247,12 @@ export function ShowImportPanel({ choose, onImport, onOpenPatch }: Props) {
               <h4>Patch fixtures</h4>
               <ul className="node-list">
                 {preview.fixtures.map((fixture, index) => {
-                  const mappedUniverse = Number(universeMap.get(fixture.universe));
-                  const hasMapping = Number.isInteger(mappedUniverse) && mappedUniverse >= 1 && mappedUniverse <= maxUniverse;
                   const patched = fixture.universe > 0 && fixture.address > 0;
+                  const mode = chosenMode(preview, fixture, mappings);
                   return (
                     <li key={`${fixture.key}:${index}`}>
                       <label>
-                        <input type="checkbox" disabled={!patched || !hasMapping} checked={selected.has(index)}
+                        <input type="checkbox" disabled={!canImport(fixture)} checked={selected.has(index)}
                           onChange={event => {
                             const next = new Set(selected);
                             if (event.target.checked) next.add(index);
@@ -150,25 +262,11 @@ export function ShowImportPanel({ choose, onImport, onOpenPatch }: Props) {
                         <strong>{fixture.name || "Unnamed fixture"}</strong>
                         {patched ? ` · Source U${fixture.universe}.${fixture.address}` : " · Unpatched; preview only"}
                       </label>
-                      {patched && (
-                        <label>
-                          Map source U{fixture.universe} to sACN for {fixture.name || `fixture ${index + 1}`}
-                          <input type="number" inputMode="numeric" min={1} max={maxUniverse}
-                            aria-label={`sACN universe for ${fixture.name || `fixture ${index + 1}`}`}
-                            value={universeMap.get(fixture.universe) ?? ""}
-                            onChange={event => {
-                              const next = new Map(universeMap);
-                              next.set(fixture.universe, event.target.value);
-                              setUniverseMap(next);
-                              const value = Number(event.target.value);
-                              if (!Number.isInteger(value) || value < 1 || value > maxUniverse) {
-                                setSelected(current => new Set([...current].filter(selectedIndex =>
-                                  preview.fixtures[selectedIndex]?.universe !== fixture.universe
-                                )));
-                              }
-                            }} />
-                        </label>
-                      )}
+                      {patched && <p>{mode ? `Mode: ${mode.name || "Default"} (${mode.footprint} slots)` : "Choose a fixture mode above."}
+                        {fixture.patchSpan !== undefined && ` · Subfixture starts span at least ${fixture.patchSpan} slots`}
+                        {mode && (mode.footprint < (fixture.patchSpan ?? 1) || fixture.address + mode.footprint - 1 > 512)
+                          && " · Mode does not fit this patch."}
+                      </p>}
                       <p>Type {fixture.profile || "unresolved"}{fixture.mode && ` · Mode ${fixture.mode}`}</p>
                     </li>
                   );
@@ -180,13 +278,8 @@ export function ShowImportPanel({ choose, onImport, onOpenPatch }: Props) {
             <p>No importable fixture types or patch fixtures were found.</p>}
           <div className="import-actions">
             {preview.fixtures.some(fixture => fixture.universe > 0 && fixture.address > 0) && (
-              <button type="button" className="secondary" onClick={() => setSelected(new Set(
-                preview.fixtures.flatMap((fixture, index) => {
-                  const mapped = Number(universeMap.get(fixture.universe));
-                  return fixture.universe > 0 && fixture.address > 0 &&
-                    Number.isInteger(mapped) && mapped >= 1 && mapped <= maxUniverse ? [index] : [];
-                })
-              ))}>Select all mapped fixtures</button>
+              <button type="button" className="secondary" disabled={!eligible.length}
+                onClick={() => setSelected(new Set(eligible))}>Select all mapped fixtures ({eligible.length})</button>
             )}
             <button type="button" disabled={!preview.profiles.length && !selected.size} onClick={apply}>
               {preview.fixtures.length === 0 ? `Import fixture types (${preview.profiles.length})` : `Import fixture types and selected fixtures (${selected.size})`}

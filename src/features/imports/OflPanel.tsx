@@ -3,7 +3,7 @@ import type { Profile } from "../../domain/fixtures";
 import { findFixtures, loadOflCatalog, makeOflProfile, type OflFixture } from "./oflCatalog";
 import "./imports.css";
 
-export function OflPanel({ addProfile }: { addProfile: (profile: Profile) => string }) {
+export function OflPanel({ addProfile, actionLabel = "Add mode to project" }: { addProfile: (profile: Profile) => string; actionLabel?: string }) {
   const [fixtures, setFixtures] = useState<readonly OflFixture[]>([]);
   const [query, setQuery] = useState("");
   const [model, setModel] = useState("");
@@ -53,7 +53,7 @@ export function OflPanel({ addProfile }: { addProfile: (profile: Profile) => str
         : "No directly supported plot attributes. The patch footprint is still available."}</p>}
       <button type="button" disabled={!selectedMode} onClick={() => {
         if (selected && selectedMode) setMessage(addProfile(makeOflProfile(selected, selectedMode)));
-      }}>Add mode to project</button>
+      }}>{actionLabel}</button>
       {message && <p role="status">{message}</p>}
     </>}
     <small>Open Fixture Library data (MIT). See the bundled project notice for attribution.</small>

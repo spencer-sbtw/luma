@@ -72,6 +72,7 @@ pub(super) fn parse(bytes: &[u8], budget: &mut u64, out: &mut Show) -> Result<()
             mode: field("GDTFMode"),
             universe,
             address,
+            ..Fixture::default()
         });
     }
     out.warnings.push(

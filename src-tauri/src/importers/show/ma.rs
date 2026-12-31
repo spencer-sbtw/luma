@@ -60,6 +60,7 @@ fn layer_fixture(node: Node<'_, '_>, out: &mut Show) -> Result<(), &'static str>
         let number = only(reference, "No")
             .and_then(|n| n.text())
             .filter(|s| s.parse::<u32>().is_ok());
+        fixture.type_number = number.and_then(|n| n.parse().ok());
         let label = number
             .and_then(|n| display.strip_prefix(n)?.strip_prefix(' '))
             .unwrap_or(display)
@@ -75,30 +76,57 @@ fn layer_fixture(node: Node<'_, '_>, out: &mut Show) -> Result<(), &'static str>
         out,
         "Verify fixture type display names and modes before matching profiles.",
     );
-    if let Some(sub) = only(node, "SubFixture") {
-        if children(sub, "AbsolutePosition").next().is_some() {
-            warn(
-                out,
-                "MA stage coordinates are not converted to relative plot positions.",
-            );
+    let subs: Vec<_> = children(node, "SubFixture").collect();
+    if children(node, "AbsolutePosition").next().is_some()
+        || subs
+            .iter()
+            .any(|sub| children(*sub, "AbsolutePosition").next().is_some())
+    {
+        warn(
+            out,
+            "MA stage coordinates are not converted to relative plot positions.",
+        );
+    }
+    let mut starts = Vec::new();
+    let mut ambiguous = subs.is_empty() || subs.len() > 512;
+    for sub in &subs {
+        let patches: Vec<_> = children(*sub, "Patch").collect();
+        if patches.is_empty() {
+            continue;
         }
-        let address = only(sub, "Patch")
-            .and_then(|p| only(p, "Address"))
+        let address = (patches.len() == 1)
+            .then(|| only(patches[0], "Address"))
+            .flatten()
             .filter(|a| !a.children().any(|child| child.is_element()))
             .and_then(|a| a.text()?.trim().parse::<u32>().ok());
-        if let Some(absolute) = address.filter(|v| *v > 0) {
-            fixture.universe = (absolute - 1) / 512 + 1;
-            fixture.address = ((absolute - 1) % 512 + 1) as u16;
+        match address {
+            Some(0) => {} // Explicitly unpatched or virtual subfixture.
+            Some(value) => starts.push(value),
+            None => ambiguous = true,
+        }
+    }
+    starts.sort_unstable();
+    if starts.windows(2).any(|pair| pair[0] == pair[1]) {
+        ambiguous = true;
+    }
+    if let (Some(&first), Some(&last)) = (starts.first(), starts.last()) {
+        if !ambiguous && (first - 1) / 512 == (last - 1) / 512 {
+            fixture.universe = (first - 1) / 512 + 1;
+            fixture.address = ((first - 1) % 512 + 1) as u16;
+            if subs.len() > 1 {
+                fixture.patch_span = Some((last - first + 1) as u16);
+                warn(out, "Multi-instance fixtures need a verified whole-fixture mode covering every subfixture start.");
+            }
         } else {
             warn(
                 out,
-                "Unpatched, invalid or multiple patch addresses were left unresolved.",
+                "Ambiguous or cross-universe subfixture patches were left unresolved.",
             );
         }
     } else {
         warn(
             out,
-            "Missing or multiple subfixtures cannot be assigned a single patch.",
+            "Unpatched, invalid or multiple patch addresses were left unresolved.",
         );
     }
     out.fixtures.push(fixture);
@@ -267,6 +295,34 @@ mod tests {
         assert_eq!((f[1].universe, f[1].address), (2, 1));
         assert!(f[2..].iter().all(|f| f.universe == 0 && f.address == 0));
         assert!(!data.warnings.is_empty());
+    }
+
+    #[test]
+    fn preserves_same_universe_multi_instance_starts_and_local_type_numbers() {
+        let data = sample(r#"<Layer>
+          <Fixture fixture_id="5"><FixtureType name="4 Pixel bar"><No>4</No></FixtureType>
+            <SubFixture><Patch><Address>513</Address></Patch></SubFixture>
+            <SubFixture><Patch><Address>517</Address></Patch></SubFixture>
+            <SubFixture><Patch><Address>521</Address></Patch></SubFixture>
+          </Fixture>
+          <Fixture fixture_id="6"><SubFixture><Patch><Address>510</Address></Patch></SubFixture>
+            <SubFixture><Patch><Address>513</Address></Patch></SubFixture></Fixture>
+          <Fixture fixture_id="7"><SubFixture><Patch><Address>100</Address><Address>102</Address></Patch></SubFixture>
+            <SubFixture><Patch><Address>105</Address></Patch></SubFixture></Fixture>
+          </Layer>"#).unwrap();
+        assert_eq!(data.fixtures[0].type_number, Some(4));
+        assert_eq!(data.fixtures[0].profile, "ma2:Pixel bar");
+        assert_eq!(
+            (
+                data.fixtures[0].universe,
+                data.fixtures[0].address,
+                data.fixtures[0].patch_span
+            ),
+            (2, 1, Some(9))
+        );
+        assert!(data.fixtures[1..]
+            .iter()
+            .all(|f| f.universe == 0 && f.address == 0));
     }
 
     #[test]

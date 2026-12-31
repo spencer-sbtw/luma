@@ -23,7 +23,7 @@ it("reviews supported show formats and imports only selected patched fixtures", 
   expect(screen.getByText("Only supported single-break patches are imported.")).toBeTruthy();
   expect((screen.getByRole("checkbox", { name: /Unpatched/ }) as HTMLInputElement).disabled).toBe(true);
   expect((screen.getByRole("checkbox", { name: /Stage wash/ }) as HTMLInputElement).disabled).toBe(true);
-  fireEvent.change(screen.getByLabelText("sACN universe for Stage wash"), { target: { value: "12" } });
+  fireEvent.change(screen.getByLabelText("sACN universe for source U1"), { target: { value: "12" } });
   fireEvent.click(screen.getByRole("checkbox", { name: /Stage wash/ }));
   fireEvent.click(screen.getByRole("button", { name: /Import fixture types and selected fixtures/ }));
   expect(onImport).toHaveBeenCalledWith({
@@ -34,6 +34,42 @@ it("reviews supported show formats and imports only selected patched fixtures", 
     ],
   }, new Set([0]));
   expect(screen.getByRole("status").textContent).toContain("Imported 1 fixture type(s) and 1 patched fixture(s)");
+});
+
+it("groups unresolved MA2 fixture modes and selects a catalogue mode before applying a patch", async () => {
+  const patch: Show = {
+    profiles: [], warnings: [],
+    fixtures: [
+      { key: "a", name: "Head A", profile: "ma2:Unknown head", mode: "", typeNumber: 4, universe: 3, address: 1 },
+      { key: "b", name: "Head B", profile: "ma2:Unknown head", mode: "", typeNumber: 4, universe: 3, address: 11 },
+      { key: "c", name: "Head C", profile: "ma2:Unknown head", mode: "", typeNumber: 5, universe: 3, address: 21, patchSpan: 4 },
+      { key: "d", name: "Placeholder", profile: "ma2:Placeholder", mode: "", universe: 0, address: 0 },
+    ],
+  };
+  const onImport = vi.fn(() => ({ profileCount: 1, fixtureCount: 3, warnings: [] }));
+  render(<ShowImportPanel choose={async () => patch} onImport={onImport} />);
+  fireEvent.click(screen.getByRole("button", { name: /Choose MA2 XML/ }));
+  await screen.findByText("Import preview");
+  expect(screen.getByText(/patch-only export/)).toBeTruthy();
+  expect(screen.getAllByLabelText(/Fixture mode for #/)).toHaveLength(2);
+  fireEvent.click(screen.getByRole("button", { name: "Use source universe numbers" }));
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /Head A/ }).disabled).toBe(true);
+  fireEvent.click(screen.getAllByRole("button", { name: "Browse Open Fixture Library" })[0]!);
+  fireEvent.change(await screen.findByLabelText("Search fixtures"), { target: { value: "showtec phantom 3r" } });
+  fireEvent.change(screen.getByLabelText("Manufacturer and model"), { target: { value: "showtec/phantom-3r-beam" } });
+  const mode = screen.getByLabelText<HTMLSelectElement>("DMX mode");
+  const ten = Array.from(mode.options).find(option => option.text.includes("(10 slots)"))!;
+  fireEvent.change(mode, { target: { value: ten.value } });
+  fireEvent.click(screen.getByRole("button", { name: "Use mode for this type" }));
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /Head B/ }).disabled).toBe(false);
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /Head C/ }).disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText("Fixture mode for #5 Unknown head"), { target: { value: JSON.stringify(["ofl:showtec/phantom-3r-beam", ten.value]) } });
+  fireEvent.click(screen.getByRole("button", { name: "Select all mapped fixtures (3)" }));
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /Placeholder/ }).checked).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: /Import fixture types and selected fixtures/ }));
+  expect(onImport).toHaveBeenCalledWith(patch, new Set([0, 1, 2]), expect.any(Map));
+  const mappings = onImport.mock.calls[0] as unknown as [Show, Set<number>, Map<string, { profile: {id:string}; modeId:string }>];
+  expect([...mappings[2].values()].map(item => item.profile.id)).toEqual(["ofl:showtec/phantom-3r-beam", "ofl:showtec/phantom-3r-beam"]);
 });
 
 it("does not apply a cancelled or failed file choice", async () => {

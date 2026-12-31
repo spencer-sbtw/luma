@@ -83,11 +83,17 @@ export function validateFixture(fixture: Fixture, others: readonly Fixture[], li
 export function nextPosition(fixtures: readonly Fixture[]) {
   // Fill empty spaces first, then offset each successive layer.
   const occupied = new Set(fixtures.map(f => [f.x, f.y].join(",")));
-  for (let i = 0; i <= fixtures.length; i++) {
+  for (let i = 0; i < maxFixtures; i++) {
     const layer = Math.floor(i / 30);
     const x = 9 + (i % 6) * 15 + (layer % 3) * 4;
     const y = 8 + (Math.floor(i / 6) % 5) * 19 + Math.floor(layer / 3) * 5;
-    if (!occupied.has([x, y].join(","))) return { x, y };
+    if (x <= 100 && y <= 100 && !occupied.has([x, y].join(","))) return { x, y };
+  }
+  // Dense fallback for large imports; keep all markers in the visible grid.
+  for (let y = 2; y <= 98; y += 4) {
+    for (let x = 2; x <= 98; x += 4) {
+      if (!occupied.has([x, y].join(","))) return { x, y };
+    }
   }
   throw new Error("No free position");
 }

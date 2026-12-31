@@ -131,7 +131,7 @@ it("adds an imported fixture type and reviewed patch fixture into the session ed
   menu("MA2 XML / MVR / GDTF…");
   fireEvent.click(screen.getByRole("button", { name: /Choose MA2 XML/ }));
   await screen.findByText("Import preview");
-  fireEvent.change(screen.getByLabelText("sACN universe for Stage wash"), { target: { value: "12" } });
+  fireEvent.change(screen.getByLabelText("sACN universe for source U12"), { target: { value: "12" } });
   fireEvent.click(screen.getByRole("checkbox", { name: /Stage wash/ }));
   fireEvent.click(screen.getByRole("button", { name: /Import fixture types and selected fixtures/ }));
   expect(await screen.findByLabelText("Fixture name")).toHaveProperty("value", "Stage wash");

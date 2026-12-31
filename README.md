@@ -2,6 +2,8 @@
 
 Luma is a desktop lighting network and plot editor in development. It opens on a venue plan with an empty patch. Use **File → Import → PDF plan** to put a PDF behind the fixtures. **File → Import** also opens MA2 XML, MVR, GDTF and dmXLAN review. **Edit** creates fixtures or focuses the patch. **View** toggles the patch and opens node lists and release notes. Save the project to retain fixture profiles and applied patch, node settings and addresses, blank-grid positions, PDF pages and placements, and completed scene recordings.
 
+**MA2 patch-only exports:** A fixture-layer XML export may contain hundreds of patch rows but zero embedded fixture definitions. In the import preview, choose **Use source universe numbers** only if those numbers match the intended sACN universes, or map each source universe individually. Match each unresolved MA2 type to the exact mode of a registered project fixture or browse the offline Open Fixture Library. If a custom model is absent from the library, import its separate MA2 fixture-type XML first. Select the mapped fixtures and apply, then save the project. Unpatched, ambiguous, cross-universe or unmapped fixtures are not silently invented or added.
+
 ## Scene recorder and browser
 
 Open **Scenes → Browser access** to find the local URL and token. The [scene and API guide](docs/SCENES.md) covers recording, output priority, pause, looping, authorization and limitations. Scene recording and playback are desktop-only in the right sidebar; the browser is a read-only venue monitor. Completed takes are included when you save a project; reopening never arms output.

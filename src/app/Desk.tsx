@@ -19,7 +19,7 @@ import { PatchEditor } from "../features/patch/PatchEditor";
 import { FixturePlot } from "../features/plot/FixturePlot";
 import { ShowImportPanel } from "../features/imports/ShowImportPanel";
 import { OflPanel } from "../features/imports/OflPanel";
-import { importShow, type Show } from "../domain/show";
+import { importShow, type FixtureMappings, type Show } from "../domain/show";
 import { PdfPlanPlot } from "../features/plot/PdfPlanPlot";
 import type { ProjectCommandsV1, RecentProject } from "../shared/ipc";
 
@@ -504,9 +504,9 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
     return "Mode added. Choose it in Fixture patch, then set its universe and address.";
   }
 
-  function addShow(show: Show, selectedFixtures: ReadonlySet<number>) {
+  function addShow(show: Show, selectedFixtures: ReadonlySet<number>, mappings?: FixtureMappings) {
     const selected = { ...show, fixtures: show.fixtures.filter((_, index) => selectedFixtures.has(index)) };
-    const result = importShow(selected, fixtures, library);
+    const result = importShow(selected, fixtures, library, mappings);
     setLibrary(result.profiles);
     onChange(result.fixtures);
     syncSessionPatch(result.fixtures, result.profiles);
@@ -611,7 +611,7 @@ export function Desk({ input, title, children, chooseNodes, inventory, releases,
             <button onClick={() => dialog.current?.close()}>Close</button>
           </div>
           <div hidden={panel !== "Show import"}>
-            {chooseShow && <ShowImportPanel key={sceneProjectGeneration} choose={chooseShow} onImport={addShow} onOpenPatch={() => { dialog.current?.close(); editPatch(true); }} />}
+            {chooseShow && <ShowImportPanel key={sceneProjectGeneration} choose={chooseShow} library={library} onImport={addShow} onOpenPatch={() => { dialog.current?.close(); editPatch(true); }} />}
           </div>
           {panel === "Fixture library" && <OflPanel addProfile={addOflProfile} />}
           <div hidden={panel !== "Offline nodes"}>
